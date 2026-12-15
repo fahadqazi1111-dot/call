@@ -126,12 +126,58 @@ export function AppRoot() {
    *   - Service worker + token request are deferred 3s after login.
    *   - If Firebase isn't configured by an admin, the helpers no-op.
    *   - If the user denies notification permission, we silently move on.
+   *
+   * CALL native app (Capacitor — in.callapp.app): the web Push API does
+   * NOT work inside Android/iOS WebViews, so we use the native
+   * @capacitor/push-notifications plugin instead. The FCM token comes
+   * from the NATIVE Firebase config (google-services.json /
+   * GoogleService-Info.plist in the app repo) and is registered through
+   * the same api.pushRegister — auth header travels with it because this
+   * is plain site JS running inside the app's WebView.
    */
   useEffect(() => {
     if (!me) return
     let cancelled = false
     const run = async () => {
       try {
+        // Native app bridge — WebView push (service worker) doesn't work.
+        const Cap = (window as unknown as {
+          Capacitor?: {
+            isNativePlatform?: () => boolean
+            getPlatform?: () => string
+            Plugins?: {
+              PushNotifications?: {
+                register: () => Promise<void>
+                addListener: (ev: string, cb: (data: unknown) => void) => void
+              }
+            }
+          }
+        }).Capacitor
+        if (Cap?.isNativePlatform?.()) {
+          const Push = Cap.Plugins?.PushNotifications
+          if (!Push) return
+          const platform = Cap.getPlatform?.() === 'ios' ? 'ios' : 'android'
+          await new Promise<void>((resolve) => {
+            let settled = false
+            const done = () => {
+              if (!settled) {
+                settled = true
+                resolve()
+              }
+            }
+            Push.addListener('registration', (data) => {
+              const token = (data as { value?: string })?.value || ''
+              if (token && !cancelled) {
+                api.pushRegister({ token, platform }).catch(() => {})
+              }
+              done()
+            })
+            Push.addListener('registrationError', () => done())
+            setTimeout(done, 15000) // never block login flow
+            Push.register().catch(done)
+          })
+          return
+        }
         const cfg = await api.authConfig()
         if (cancelled || !cfg.firebaseEnabled || !cfg.firebase) return
         await initFirebaseMessaging(cfg.firebase)

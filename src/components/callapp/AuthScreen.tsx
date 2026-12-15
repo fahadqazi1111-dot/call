@@ -303,6 +303,8 @@ export function AuthScreen() {
   const [googleResendIn, setGoogleResendIn] = useState(0)
 
   const googleHostRef = useRef<HTMLDivElement>(null)
+  // CALL native app (Capacitor) — GIS ki jagah NATIVE account picker
+  const [nativeGoogleClientId, setNativeGoogleClientId] = useState('')
 
   // shared countdown timer for login OTP
   useEffect(() => {
@@ -698,6 +700,40 @@ export function AuthScreen() {
     setStep('start')
   }
 
+  /* ---------- google (native app bridge) ----------
+     CALL app (in.callapp.app — Capacitor) ke andar Google Identity
+     Services ka account picker WebView mein theek nahi chalta. Native app
+     mein window.Capacitor.Plugins.NativeGoogleSignIn (Java/Swift plugin)
+     Google ka system account picker kholta hai aur wahi idToken deta hai
+     jo /api/auth/google par { credential } ke saath jata hai — flow (phone
+     OTP waghera) bilkul same rehta hai. Browser mein ye branch kabhi nahi
+     chalti (isNativePlatform false). */
+  const nativeGoogleSignIn = async () => {
+    if (!nativeGoogleClientId) return
+    try {
+      const Cap = (
+        window as unknown as {
+          Capacitor?: {
+            Plugins?: {
+              NativeGoogleSignIn?: {
+                signIn: (o: { serverClientId: string }) => Promise<{ idToken: string }>
+              }
+            }
+          }
+        }
+      ).Capacitor
+      const plugin = Cap?.Plugins?.NativeGoogleSignIn
+      if (!plugin) throw new Error('Native Google sign-in is unavailable in this app version.')
+      const res = await plugin.signIn({ serverClientId: nativeGoogleClientId })
+      if (!res?.idToken) throw new Error('Google did not return a sign-in token.')
+      await onGoogleCredential(res.idToken)
+    } catch (e) {
+      const msg = (e as Error).message || ''
+      if (msg === 'cancel') return // user ne picker band kiya — koi error nahi
+      setError(msg || 'Google sign-in could not be completed. Please try again.')
+    }
+  }
+
   useEffect(() => {
     if (step !== 'google') return
     let cancelled = false
@@ -708,6 +744,12 @@ export function AuthScreen() {
           if (!cancelled) {
             setError('Google sign-in is not configured yet. An admin can enable it in the Admin panel (auth.googleClientId).')
           }
+          return
+        }
+        // Native app? — GIS script/button skip, native picker button render hoga
+        const Cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
+        if (Cap?.isNativePlatform?.()) {
+          if (!cancelled) setNativeGoogleClientId(String(cfg.googleClientId || ''))
           return
         }
         await new Promise<void>((resolve, reject) => {
@@ -1442,7 +1484,19 @@ export function AuthScreen() {
                     A unique username is generated from your Google name automatically. You can change it later
                     from your profile.
                   </p>
-                  <div ref={googleHostRef} className="flex min-h-[44px] items-center justify-center" />
+                  {nativeGoogleClientId ? (
+                    /* Native app (CALL — Capacitor): system account picker */
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void nativeGoogleSignIn()}
+                      className="flex h-11 min-w-[220px] items-center justify-center gap-3 rounded-full border border-cline bg-white px-6 text-[14px] font-medium text-[#3c4043] shadow-sm transition hover:shadow disabled:opacity-50"
+                    >
+                      <GoogleG size={18} /> Continue with Google
+                    </button>
+                  ) : (
+                    <div ref={googleHostRef} className="flex min-h-[44px] items-center justify-center" />
+                  )}
                   {busy && (
                     <div className="flex items-center gap-2 text-sm text-cmut">
                       <Loader2 size={16} className="animate-spin" /> Signing you in…
