@@ -52,7 +52,8 @@ import {
   Users2,
 } from 'lucide-react'
 import { RINGTONE_OPTIONS, getSelectedRingtone, setRingtone } from '@/lib/callapp/ringtones'
-import { CountryPicker } from './CountryPicker'
+import { PhoneField } from './PhoneField'
+import { parseSmartPhone } from '@/lib/callapp/phone'
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp'
 
 const USERNAME_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000 // 1 week
@@ -533,7 +534,7 @@ export function ProfileTab({ variant = 'mobile' }: { variant?: 'mobile' | 'deskt
   /* ---------- change phone number — 2-step verify-then-commit ---------- */
   /*   step 1: verify the CURRENT phone (proof-of-possession)               */
   /*   step 2: verify the NEW phone + commit                                */
-  const cpFullPhone = () => `${cpCountry}${cpDigits.replace(/\D/g, '')}`
+  const cpFullPhone = () => parseSmartPhone(cpDigits, cpCountry).e164
 
   const openChangePhone = () => {
     setCpStep(1)
@@ -1645,16 +1646,12 @@ export function ProfileTab({ variant = 'mobile' }: { variant?: 'mobile' | 'deskt
                       New phone number
                     </label>
                     <div className="flex gap-2">
-                      <CountryPicker value={cpCountry} onChange={setCpCountry} />
-                      <input
-                        className="app-input flex-1"
-                        inputMode="tel"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        placeholder="712 3456789"
+                      <PhoneField
+                        country={cpCountry}
+                        onCountryChange={setCpCountry}
                         value={cpDigits}
-                        onChange={(e) => setCpDigits(e.target.value.replace(/\D/g, ''))}
-                        maxLength={14}
+                        onChange={setCpDigits}
+                        placeholder="712 3456789"
                         disabled={cpBusy}
                       />
                     </div>

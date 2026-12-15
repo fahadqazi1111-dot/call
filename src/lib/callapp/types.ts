@@ -43,6 +43,9 @@ export interface Message {
   viewOnce?: boolean
   mine: boolean
   mediaUrl?: string | null
+  /** native-app offline outbox: message is queued locally with a clock
+   *  indicator and syncs automatically when connectivity returns */
+  pending?: boolean
 }
 
 /** Frontend-only toggle state for the disappearing messages composer. */
@@ -63,6 +66,8 @@ export interface ChatSummary {
     readAt?: string | null
     deletedAt?: string | null
     forwarded?: boolean
+    /** native offline outbox: still queued locally (clock icon) */
+    pending?: boolean
   } | null
   unread: number
   lastActivity: string

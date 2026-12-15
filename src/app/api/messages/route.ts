@@ -123,7 +123,9 @@ export async function POST(req: Request) {
       await sendPushToUser(peer.id, {
         title: me.name,
         body: preview,
-        data: { refType: 'message', refId: msg.id, conversationId: conv.id },
+        // peerId (the SENDER's user id) lets the mobile apps deep-link the
+        // notification tap straight into this conversation.
+        data: { refType: 'message', refId: msg.id, peerId: me.id, conversationId: conv.id },
       })
     } catch {
       // best-effort — never break the send

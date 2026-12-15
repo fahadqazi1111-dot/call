@@ -43,6 +43,8 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
   const messages = useApp((s) => s.messages[peerId]) ?? EMPTY_MESSAGES
   const chats = useApp((s) => s.chats)
   const contacts = useApp((s) => s.contacts)
+  const peersById = useApp((s) => s.peersById)
+  const offline = useApp((s) => s.offline)
   const online = useApp((s) => s.online)
   const typing = useApp((s) => s.typing[peerId] ?? false)
   const closeChat = useApp((s) => s.closeChat)
@@ -55,7 +57,10 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
   const forwardMessages = useApp((s) => s.forwardMessages)
   const blockedMap = useApp((s) => s.blockedIds)
 
-  /** Resolve the peer from existing chats, falling back to contacts (fresh conversation). */
+  /** Resolve the peer from existing chats, then contacts, then the peers
+   *  cached from past conversation loads (deep links, notifications, call
+   *  logs). If none of those have it yet we fetch it (see the effect below) —
+   *  a chat screen must NEVER silently fall back to the Home screen. */
   const peer = useMemo(() => {
     const fromChat = chats.find((c) => c.peer.id === peerId)?.peer
     if (fromChat) return fromChat
@@ -73,8 +78,10 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
         role: fromContact.role,
         isOfficial: fromContact.isOfficial,
       }
-    return undefined
-  }, [chats, contacts, peerId])
+    return peersById[peerId]
+  }, [chats, contacts, peerId, peersById])
+  /** set when the peer could not be resolved even after fetching (bad link) */
+  const [peerFailed, setPeerFailed] = useState(false)
   const [draft, setDraft] = useState('')
   const [showEmoji, setShowEmoji] = useState(false)
   const [sending, setSending] = useState(false)
@@ -172,6 +179,34 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
       document.title = `${peer.name} · CALL`
     }
   }, [peer])
+
+  /* Peer not resolvable from local state (deep link / notification / call
+   * log) — load the conversation from the server (it returns the peer along
+   * with the messages). Shows a loader meanwhile, a friendly error page if
+   * the peer genuinely doesn't exist, and the cached copy when offline. */
+  useEffect(() => {
+    if (peer) return
+    let alive = true
+    void loadMessages(peerId).then((ok) => {
+      if (!alive) return
+      if (!ok && !useApp.getState().peersById[peerId]) setPeerFailed(true)
+    })
+    return () => {
+      alive = false
+    }
+  }, [peer, peerId, loadMessages])
+
+  /* If the chats list (or a late load) resolves the peer while we show the
+   * error page, recover automatically instead of sticking on "not found". */
+  useEffect(() => {
+    if (!peerFailed) return
+    const t = window.setTimeout(() => {
+      if (useApp.getState().peersById[peerId] || useApp.getState().chats.some((c) => c.peer.id === peerId)) {
+        setPeerFailed(false)
+      }
+    }, 1500)
+    return () => window.clearTimeout(t)
+  }, [peerFailed, peerId])
 
   /* ---------- disappearing messages: screenshot deterrent ----------
    * Browsers can't truly block screenshots, but we make it harder:
@@ -337,7 +372,44 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
     }
   }, [slotCount, chatAds.length])
 
-  if (!peer) return null
+  if (!peer && !peerFailed) {
+    /* loading state — the conversation is being resolved (deep link) */
+    return (
+      <div
+        className={`flex flex-col items-center justify-center gap-3 ${
+          desk ? 'relative h-full min-w-0 flex-1 bg-cbg' : 'absolute inset-0 z-40 bg-cbg'
+        }`}
+        role="status"
+        aria-label="Opening conversation"
+      >
+        <Loader2 size={28} className="animate-spin text-cbrand" />
+        <p className="text-sm font-semibold text-cmut">Opening conversation…</p>
+        {offline && <p className="text-xs text-cmut">Waiting for connection…</p>}
+      </div>
+    )
+  }
+
+  if (!peer && peerFailed) {
+    /* unresolvable conversation — honest error, easy way back */
+    return (
+      <div
+        className={`flex flex-col items-center justify-center gap-4 px-8 text-center ${
+          desk ? 'relative h-full min-w-0 flex-1 bg-cbg' : 'absolute inset-0 z-40 bg-cbg'
+        }`}
+      >
+        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-csoft text-cbrand">
+          <Search size={26} />
+        </span>
+        <p className="text-lg font-bold text-cink">Conversation not found</p>
+        <p className="max-w-[280px] text-[13px] leading-5 text-cmut">
+          This chat could not be loaded{offline ? ' — you are offline and it has not been cached yet.' : '. The link may be invalid or the account may be deleted.'}
+        </p>
+        <button className="btn-p mt-1" onClick={closeChat}>
+          <ChevronLeft size={18} /> Back to chats
+        </button>
+      </div>
+    )
+  }
 
   return (
     <div
@@ -666,6 +738,14 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
                   {e}
                 </button>
               ))}
+            </div>
+          )}
+          {/* offline strip — native app: honest connection status while the
+           * outbox queues messages with a clock (never fakes a delivery) */}
+          {offline && !composerLocked && (
+            <div className="mb-2 flex items-center gap-2.5 rounded-xl bg-[#FEF0EF] px-3.5 py-2 text-[12px] font-semibold text-cred">
+              <Clock size={14} className="flex-none" />
+              <span className="min-w-0 flex-1">Cannot connect to the internet — messages will be sent when you&apos;re back online.</span>
             </div>
           )}
           {/* disappearing-messages banner — visible whenever a non-off mode is selected */}
@@ -1045,7 +1125,16 @@ function MediaMessageRow({
           <DisappearingBadge msg={msg} mine={mine} />
           {msg.duration ? <span>{fmtDuration(msg.duration)}</span> : null}
           <span>{fmtTime(msg.createdAt)}</span>
-          {mine && (msg.readAt ? <CheckCheck size={13} className="text-cbrand" /> : msg.deliveredAt ? <CheckCheck size={13} className="text-[#9AA8C7]" /> : <Check size={13} />)}
+          {mine &&
+            (msg.pending ? (
+              <Clock size={13} aria-label="Message queued — waiting for connection" />
+            ) : msg.readAt ? (
+              <CheckCheck size={13} className="text-cbrand" />
+            ) : msg.deliveredAt ? (
+              <CheckCheck size={13} className="text-[#9AA8C7]" />
+            ) : (
+              <Check size={13} />
+            ))}
         </div>
         {selectOverlay}
       </div>
@@ -1198,7 +1287,16 @@ function MessageRow({
           <div className="mt-1 flex items-center justify-end gap-1.5 text-[11px] opacity-75">
             <DisappearingBadge msg={msg} mine={mine} />
             <span>{fmtTime(msg.createdAt)}</span>
-            {mine && (msg.readAt ? <CheckCheck size={13} className="text-[#9FE8C1]" /> : msg.deliveredAt ? <CheckCheck size={13} className="text-white/60" /> : <Check size={13} />)}
+            {mine &&
+              (msg.pending ? (
+                <Clock size={13} aria-label="Message queued — waiting for connection" />
+              ) : msg.readAt ? (
+                <CheckCheck size={13} className="text-[#9FE8C1]" />
+              ) : msg.deliveredAt ? (
+                <CheckCheck size={13} className="text-white/60" />
+              ) : (
+                <Check size={13} />
+              ))}
           </div>
           {selectOverlay}
         </div>
@@ -1226,7 +1324,16 @@ function MessageRow({
         <div className="mt-1 flex items-center justify-end gap-1.5 text-[11px] opacity-75">
           <DisappearingBadge msg={msg} mine={mine} />
           <span>{fmtTime(msg.createdAt)}</span>
-          {mine && (msg.readAt ? <CheckCheck size={13} className="text-[#9FE8C1]" /> : msg.deliveredAt ? <CheckCheck size={13} className="text-white/60" /> : <Check size={13} />)}
+          {mine &&
+            (msg.pending ? (
+              <Clock size={13} aria-label="Message queued — waiting for connection" />
+            ) : msg.readAt ? (
+              <CheckCheck size={13} className="text-[#9FE8C1]" />
+            ) : msg.deliveredAt ? (
+              <CheckCheck size={13} className="text-white/60" />
+            ) : (
+              <Check size={13} />
+            ))}
         </div>
         {selectOverlay}
       </div>

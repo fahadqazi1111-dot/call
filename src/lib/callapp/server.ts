@@ -1,5 +1,11 @@
 import crypto from 'crypto'
 import { db } from '@/lib/db'
+import { COUNTRIES } from './countries'
+
+/** All known dial codes, longest first (so +1246 is tested before +1). */
+const DIAL_CODES = [...new Set(COUNTRIES.map((c) => c.dial.replace('+', '')))].sort(
+  (a, b) => b.length - a.length
+)
 
 const SECRET = 'call-app-hmac-secret-v1'
 
@@ -75,8 +81,31 @@ export function verifyGooglePendingToken(token: string | null | undefined): Goog
   }
 }
 
+/**
+ * Extract the session token from a request: the `x-auth-token` header (site
+ * JS) OR the `call_auth_token` cookie (the same token, mirrored by the site
+ * so the native Android/iOS push registrars — which cannot read WebView
+ * localStorage — can attach the logged-in user to /api/push/*).
+ */
+function tokenFromRequest(req: Request): string | null {
+  const header = req.headers.get('x-auth-token')
+  if (header) return header
+  const cookie = req.headers.get('cookie')
+  if (cookie) {
+    const m = cookie.match(/(?:^|;\s*)call_auth_token=([^;]+)/)
+    if (m) {
+      try {
+        return decodeURIComponent(m[1])
+      } catch {
+        return m[1]
+      }
+    }
+  }
+  return null
+}
+
 export async function requireUser(req: Request) {
-  const userId = readToken(req.headers.get('x-auth-token'))
+  const userId = readToken(tokenFromRequest(req))
   if (!userId) return null
   const user = await db.user.findUnique({ where: { id: userId } })
   if (!user || user.blocked) return null
@@ -407,7 +436,20 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
 
 /** Normalize a phone number to bare digits (min 7, max 15). */
 export function normalizePhone(raw: string): string | null {
-  const digits = (raw || '').replace(/\D/g, '')
+  let digits = (raw || '').replace(/\D/g, '')
+  if (!digits) return null
+  // "00" international prefix typed by the client ("0092…") → strip it.
+  if (digits.startsWith('00')) digits = digits.slice(2)
+  // Trunk-prefix artifact guard: "<dial>0XXXX…" (e.g. "9203325601789") is a
+  // local number typed against a selected country code. An E.164 subscriber
+  // number can NEVER start with 0, so stripping the zero is always correct
+  // and prevents the number from becoming a completely different one.
+  for (const d of DIAL_CODES) {
+    if (digits.length > d.length + 1 && digits.startsWith(d + '0')) {
+      digits = d + digits.slice(d.length + 1)
+      break
+    }
+  }
   if (digits.length < 7 || digits.length > 15) return null
   return digits
 }

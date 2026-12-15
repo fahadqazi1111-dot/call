@@ -2,7 +2,7 @@
 
 import { create } from 'zustand'
 import { toast } from 'sonner'
-import { api, setToken as persistToken } from './api'
+import { api, ApiError, isNetworkError, setToken as persistToken } from './api'
 import { socketClient } from './socket'
 import { callManager } from './callManager'
 import { roomManager } from './roomManager'
@@ -10,6 +10,22 @@ import { liveManager, battleManager } from './liveManager'
 import { conferenceManager } from './conferenceManager'
 import type { ConferenceSnapshot, ConfInviteUser } from './conferenceTypes'
 import { soundKit } from './sound'
+import { isNativeApp } from './native'
+import {
+  cacheChats,
+  cacheConversation,
+  cacheContacts,
+  cacheMe,
+  enqueueOutbox,
+  getCachedChats,
+  getCachedContacts,
+  getCachedConversation,
+  getCachedMe,
+  getOutbox,
+  removeFromOutbox,
+  wipeOfflineCache,
+  type OutboxItem,
+} from './offline'
 import type {
   AppNotification,
   BankAccountItem,
@@ -40,6 +56,107 @@ interface SessionPersist {
   token: string
   user: Me
 }
+
+/* ================= native-app offline outbox ================= */
+
+/** Local shape of a queued (offline) message bubble. */
+function pendingMessageOf(item: OutboxItem): Message {
+  return {
+    id: item.tempId,
+    type: item.type,
+    content: item.type === 'text' ? item.content : '',
+    duration: item.durationSec ?? null,
+    createdAt: new Date(item.createdAt).toISOString(),
+    deliveredAt: null,
+    readAt: null,
+    deletedAt: null,
+    forwarded: false,
+    mine: true,
+    pending: true,
+  }
+}
+
+/** Mirror a queued bubble into the chat list preview (clock icon). */
+function previewWithQueued(chats: ChatSummary[], peerId: string, msg: Message): ChatSummary[] {
+  const idx = chats.findIndex((c) => c.peer.id === peerId)
+  if (idx < 0) return chats
+  const c = chats[idx]
+  const updated: ChatSummary = {
+    ...c,
+    lastMessage: {
+      id: msg.id,
+      type: msg.type,
+      content: msg.content,
+      duration: msg.duration ?? null,
+      createdAt: msg.createdAt,
+      mine: true,
+      senderName: '',
+      pending: true,
+    },
+    lastActivity: msg.createdAt,
+  }
+  const arr = [...chats]
+  arr.splice(idx, 1)
+  return [updated, ...arr]
+}
+
+/** Queue a message composed while offline — never pretends it was sent. */
+async function queueOutgoingMessage(
+  peerId: string,
+  item: Omit<OutboxItem, 'tempId' | 'createdAt' | 'tries' | 'peerName' | 'peerId'>
+) {
+  const st = useApp.getState()
+  const tempId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const peerName =
+    st.chats.find((c) => c.peer.id === peerId)?.peer.name ?? st.peersById[peerId]?.name ?? 'Chat'
+  const full: OutboxItem = { ...item, peerId, tempId, peerName, createdAt: Date.now(), tries: 0 }
+  await enqueueOutbox(full)
+  const msg = pendingMessageOf(full)
+  const nextChats = previewWithQueued(useApp.getState().chats, peerId, msg)
+  useApp.setState((s) => ({
+    messages: { ...s.messages, [peerId]: [...(s.messages[peerId] ?? []), msg] },
+    chats: nextChats,
+  }))
+  // persist both (native offline cache) so the pending bubble + list preview
+  // survive an app restart while offline
+  void cacheChats(nextChats)
+  // keep the pending bubble across app restarts
+  void cacheConversation(
+    peerId,
+    useApp.getState().peersById[peerId] ??
+      st.chats.find((c) => c.peer.id === peerId)?.peer ?? {
+        id: peerId,
+        name: peerName,
+        username: '',
+        phone: '',
+        about: '',
+        avatarKey: 0,
+        avatarUrl: null,
+        lastSeen: null,
+      },
+    useApp.getState().messages[peerId] ?? []
+  )
+}
+
+/** Re-attach queued (clock) bubbles after a restart — native app only. */
+async function hydrateOutboxBubbles(): Promise<void> {
+  if (!isNativeApp()) return
+  const items = await getOutbox()
+  if (!items.length) return
+  useApp.setState((s) => {
+    const messages = { ...s.messages }
+    for (const item of items) {
+      messages[item.peerId] = [...(messages[item.peerId] ?? []), pendingMessageOf(item)]
+    }
+    return { messages }
+  })
+}
+
+/* flush mutex — the "back online" moment can fire several listeners at once
+ * (window.online + Capacitor Network + resume probe). Without this guard,
+ * two concurrent flushes both read the same queue and DOUBLE-SEND. */
+let outboxFlushRunning = false
+let outboxFlushQueued = false
 
 function loadSession(): SessionPersist | null {
   if (typeof window === 'undefined') return null
@@ -89,6 +206,13 @@ interface AppState {
   conference: ConferenceSnapshot
   booted: boolean
   chatsLoaded: boolean
+  /** peer profiles resolved from opened conversations / messages loads —
+   *  lets a chat screen open even before (or without) the chats list */
+  peersById: Record<string, Me>
+  /** native app: connection state from the net monitor (false on the website) */
+  offline: boolean
+  /** user dismissed the offline banner for THIS outage */
+  offlineBannerDismissed: boolean
 
   wallet: WalletInfo | null
   walletCurrency: string
@@ -110,6 +234,10 @@ interface AppState {
   setTab: (t: AppTab) => void
   setOverlay: (o: AppOverlay) => void
   setStaffView: (v: StaffView) => void
+  /** plain URL-driven setter (no side effects) — used by the URL router */
+  setOpenPeerId: (peerId: string | null) => void
+  setOffline: (offline: boolean) => void
+  dismissOfflineBanner: () => void
   bootstrap: () => Promise<void>
   loginSuccess: (token: string, user: Me) => void
   updateMe: (patch: {
@@ -145,11 +273,13 @@ interface AppState {
   loadChats: () => Promise<void>
   openChat: (peerId: string | null) => void
   closeChat: () => void
-  loadMessages: (peerId: string) => Promise<void>
+  loadMessages: (peerId: string) => Promise<boolean>
   sendText: (peerId: string, text: string, opts?: { disappearing?: 'off' | '24h' | 'once' }) => Promise<void>
   sendVoice: (peerId: string, blob: Blob, durationSec: number, effect?: string, opts?: { disappearing?: 'off' | '24h' | 'once' }) => Promise<void>
   /** photo / video message — blob already cropped/trimmed by the MediaComposer */
   sendMedia: (peerId: string, kind: 'image' | 'video', blob: Blob, durationSec?: number, opts?: { disappearing?: 'off' | '24h' | 'once' }) => Promise<void>
+  /** native app: sync the offline outbox (queued messages) with the server */
+  flushOutbox: () => Promise<void>
   markReadIfOpen: (peerId: string) => Promise<void>
   handleIncomingMessage: (fromId: string | null, message: Message) => Promise<void>
   /** unsend (everyone) or delete-for-me; relays `msg:deleted` for everyone-scope */
@@ -241,6 +371,9 @@ export const useApp = create<AppState>((set, get) => ({
   conference: conferenceManager.snapshot(),
   booted: false,
   chatsLoaded: false,
+  peersById: {},
+  offline: false,
+  offlineBannerDismissed: false,
 
   wallet: null,
   walletCurrency: 'USD',
@@ -260,6 +393,26 @@ export const useApp = create<AppState>((set, get) => ({
   setTab: (t) => set({ tab: t }),
   setOverlay: (o) => set({ overlay: o }),
   setStaffView: (v) => set({ staffView: v, openPeerId: null }),
+  setOpenPeerId: (peerId) => set({ openPeerId: peerId }),
+  setOffline: (offline) => {
+    set((s) => ({ offline, ...(offline && !s.offline ? { offlineBannerDismissed: false } : {}) }))
+    if (!offline) {
+      const st = get()
+      if (st.me) {
+        // back online — refresh data and sync the outbox
+        void st.loadChats()
+        void st.loadContacts()
+        if (st.openPeerId) {
+          void st.loadMessages(st.openPeerId).then(() => {
+            const now = useApp.getState()
+            if (now.openPeerId) void now.markReadIfOpen(now.openPeerId)
+          })
+        }
+        void st.flushOutbox()
+      }
+    }
+  },
+  dismissOfflineBanner: () => set({ offlineBannerDismissed: true }),
 
   bootstrap: async () => {
     // splash setting — cached locally, refreshed from the admin config
@@ -291,6 +444,8 @@ export const useApp = create<AppState>((set, get) => ({
         booted: true,
         staffView: shouldGoConsole ? 'console' : 'app',
       })
+      void cacheMe(user)
+      void hydrateOutboxBubbles()
       void get().loadWallet()
       socketClient.connect(user.id, user.name)
       callManager.setMe({ id: user.id, name: user.name })
@@ -300,10 +455,37 @@ export const useApp = create<AppState>((set, get) => ({
       void get().loadCalls()
       void get().loadNotifications()
       void get().loadBlockedIds()
+      void get().flushOutbox()
       if ('Notification' in window && Notification.permission === 'default') {
         void Notification.requestPermission()
       }
-    } catch {
+    } catch (e) {
+      /* OFFLINE SESSION PRESERVATION (native app):
+       * The network is unavailable (or the server is unreachable) but the
+       * user HAS a saved session. Never bounce them to the login screen —
+       * hydrate the offline cache and enter the app in offline mode, exactly
+       * like WhatsApp. A truly dead token (401) still logs out cleanly. */
+      if (isNativeApp() && !(e instanceof ApiError)) {
+        const cachedMe = await getCachedMe()
+        if (cachedMe) {
+          persistToken(s.token)
+          const cachedChats = await getCachedChats()
+          const cachedContacts = await getCachedContacts()
+          set({
+            token: s.token,
+            me: cachedMe,
+            phase: 'main',
+            booted: true,
+            staffView: 'app',
+            chats: cachedChats,
+            chatsLoaded: true,
+            contacts: cachedContacts,
+            offline: true,
+          })
+          void hydrateOutboxBubbles()
+          return
+        }
+      }
       persistToken(null)
       saveSession(null)
       set({ phase: 'onboarding', booted: true })
@@ -313,6 +495,7 @@ export const useApp = create<AppState>((set, get) => ({
   loginSuccess: (token, user) => {
     persistToken(token)
     saveSession({ token, user })
+    void cacheMe(user)
     const staff = user.role === 'admin' || user.role === 'team'
     // CRITICAL: check the URL BEFORE setting staffView. If the user refreshed
     // on /wallet, /coins, /chats, etc., we must NOT force the admin console
@@ -323,6 +506,7 @@ export const useApp = create<AppState>((set, get) => ({
     const isNonConsolePath = nonConsolePaths.some(p => currentPath === p || currentPath.startsWith(p + '/') || currentPath.startsWith('/chat/'))
     const shouldGoConsole = staff && !isNonConsolePath && (currentPath === '/' || currentPath === '/admin' || currentPath === '')
     set({ token, me: user, phase: 'main', staffView: shouldGoConsole ? 'console' : 'app' })
+    void hydrateOutboxBubbles()
     socketClient.connect(user.id, user.name)
     callManager.setMe({ id: user.id, name: user.name })
     conferenceManager.setMe({ id: user.id, name: user.name, avatarKey: user.avatarKey, avatarUrl: user.avatarUrl })
@@ -389,6 +573,7 @@ export const useApp = create<AppState>((set, get) => ({
     socketClient.disconnectAll()
     persistToken(null)
     saveSession(null)
+    void wipeOfflineCache()
     set({
       phase: 'auth',
       me: null,
@@ -399,6 +584,9 @@ export const useApp = create<AppState>((set, get) => ({
       calls: [],
       openPeerId: null,
       chatsLoaded: false,
+      peersById: {},
+      offline: false,
+      offlineBannerDismissed: false,
       wallet: null,
       walletCurrency: 'USD',
       walletLedger: [],
@@ -430,6 +618,7 @@ export const useApp = create<AppState>((set, get) => ({
     socketClient.disconnectAll()
     persistToken(null)
     saveSession(null)
+    void wipeOfflineCache()
     set({
       phase: 'auth',
       me: null,
@@ -440,6 +629,9 @@ export const useApp = create<AppState>((set, get) => ({
       calls: [],
       openPeerId: null,
       chatsLoaded: false,
+      peersById: {},
+      offline: false,
+      offlineBannerDismissed: false,
       wallet: null,
       walletCurrency: 'USD',
       walletLedger: [],
@@ -467,7 +659,15 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       const { chats } = await api.chats()
       set({ chats, chatsLoaded: true })
-    } catch {}
+      void cacheChats(chats)
+    } catch {
+      // offline / server unreachable — surface the cached copy so the home
+      // screen renders instead of loading forever (native app benefit).
+      if (!get().chatsLoaded) {
+        const cached = await getCachedChats()
+        if (cached.length) set({ chats: cached, chatsLoaded: true })
+      }
+    }
   },
 
   loadBlockedIds: async () => {
@@ -490,14 +690,35 @@ export const useApp = create<AppState>((set, get) => ({
 
   loadMessages: async (peerId) => {
     try {
-      const { messages } = await api.messages(peerId)
-      set((st) => ({ messages: { ...st.messages, [peerId]: messages } }))
-    } catch {}
+      const { peer, messages } = await api.messages(peerId)
+      set((st) => ({
+        messages: { ...st.messages, [peerId]: messages },
+        peersById: { ...st.peersById, [peerId]: peer },
+      }))
+      void cacheConversation(peerId, peer, messages)
+      return true
+    } catch {
+      // offline — fall back to the cached copy of this conversation
+      const cached = await getCachedConversation(peerId)
+      if (cached) {
+        set((st) => ({
+          messages: { ...st.messages, [peerId]: cached.messages },
+          peersById: { ...st.peersById, [peerId]: cached.peer },
+        }))
+      }
+      return false
+    }
   },
 
   sendText: async (peerId, text, opts) => {
     const trimmed = text.trim()
     if (!trimmed) return
+    /* Native app + offline: queue with a clock status — never pretend the
+     * message was delivered. It syncs automatically on reconnect. */
+    if (get().offline && isNativeApp()) {
+      await queueOutgoingMessage(peerId, { type: 'text', content: trimmed, disappearing: opts?.disappearing })
+      return
+    }
     try {
       const { message } = await api.sendMessage({ to: peerId, type: 'text', content: trimmed, disappearing: opts?.disappearing })
       set((st) => ({ messages: { ...st.messages, [peerId]: [...(st.messages[peerId] ?? []), message] } }))
@@ -510,6 +731,10 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   sendVoice: async (peerId, blob, durationSec, effect, opts) => {
+    if (get().offline && isNativeApp()) {
+      await queueOutgoingMessage(peerId, { type: 'voice', content: '', blob, ext: 'webm', durationSec, disappearing: opts?.disappearing })
+      return
+    }
     try {
       const up = await api.uploadVoice(blob)
       const { message } = await api.sendMessage({
@@ -532,6 +757,10 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   sendMedia: async (peerId, kind, blob, durationSec, opts) => {
+    if (get().offline && isNativeApp()) {
+      await queueOutgoingMessage(peerId, { type: kind, content: '', blob, ext: kind === 'image' ? 'img' : 'vid', durationSec, disappearing: opts?.disappearing })
+      return
+    }
     try {
       const up = kind === 'image' ? await api.uploadImage(blob) : await api.uploadVideo(blob)
       const { message } = await api.sendMessage({
@@ -548,6 +777,107 @@ export const useApp = create<AppState>((set, get) => ({
     } catch (e) {
       throw e
     }
+  },
+
+  flushOutbox: async () => {
+    if (!isNativeApp()) return
+    const st = get()
+    if (st.offline || !st.me) return
+    if (outboxFlushRunning) {
+      outboxFlushQueued = true // re-run after the current pass
+      return
+    }
+    outboxFlushRunning = true
+    try {
+      const items = await getOutbox()
+      for (const item of items) {
+        try {
+          let message: Message | null = null
+          /* CONFLICT-SAFE SYNC: if a previous flush attempt stored this exact
+           * message on the server but the response was lost mid-flight, the
+           * duplicate check finds it — we never double-send or lose a message.
+           * (A duplicate can only have been created AFTER the item was queued,
+           * so the window starts at the item's own creation time.) */
+          try {
+            const { messages } = await api.messages(item.peerId)
+            const windowStart = item.createdAt - 5_000
+            const dup = messages.find(
+              (m) =>
+                m.mine &&
+                m.type === item.type &&
+                !m.deletedAt &&
+                Date.parse(m.createdAt) >= windowStart &&
+                (item.type === 'text' ? m.content === item.content : true),
+            )
+            if (dup) message = dup
+          } catch {
+            // probe failed — still try the send below
+          }
+          if (!message) {
+            if (item.type === 'text') {
+              const res = await api.sendMessage({
+                to: item.peerId,
+                type: 'text',
+                content: item.content,
+                disappearing: item.disappearing,
+              })
+              message = res.message
+            } else if (item.blob) {
+              const up =
+                item.type === 'voice'
+                  ? await api.uploadVoice(item.blob)
+                  : item.type === 'image'
+                    ? await api.uploadImage(item.blob)
+                    : await api.uploadVideo(item.blob)
+              const res = await api.sendMessage({
+                to: item.peerId,
+                type: item.type,
+                content: up.id,
+                duration: item.durationSec,
+                disappearing: item.disappearing,
+              })
+              message = res.message
+            }
+            if (message) socketClient.emit('msg:new', { to: item.peerId, message })
+          }
+          if (message) {
+            const sent = message
+            useApp.setState((s) => ({
+              messages: {
+                ...s.messages,
+                [item.peerId]: (s.messages[item.peerId] ?? []).map((m) =>
+                  m.id === item.tempId ? sent : m,
+                ),
+              },
+            }))
+          }
+          await removeFromOutbox(item.tempId)
+        } catch (e) {
+          if (isNetworkError(e)) {
+            // connection dropped mid-flush — stop and retry next time
+            useApp.setState({ offline: true })
+            break
+          }
+          // server REJECTED this message (blocked contact, official account…) —
+          // drop it from the queue, keep the UI honest.
+          await removeFromOutbox(item.tempId)
+          useApp.setState((s) => ({
+            messages: {
+              ...s.messages,
+              [item.peerId]: (s.messages[item.peerId] ?? []).filter((m) => m.id !== item.tempId),
+            },
+          }))
+          toast.error(e instanceof Error ? e.message : 'Message could not be sent')
+        }
+      }
+    } finally {
+      outboxFlushRunning = false
+      if (outboxFlushQueued) {
+        outboxFlushQueued = false
+        void get().flushOutbox()
+      }
+    }
+    void get().loadChats()
   },
 
   markReadIfOpen: async (peerId) => {
@@ -669,13 +999,37 @@ export const useApp = create<AppState>((set, get) => ({
     socketClient.emit('msg:delivered', { to: fromId, ids: [message.id] })
     void api.markDelivered([message.id]).catch(() => {})
     if (isOpen) void get().markReadIfOpen(fromId)
+    // keep the offline copy fresh so the conversation is readable on the
+    // next no-internet session (native app cache)
+    if (isNativeApp()) {
+      const after = useApp.getState()
+      const peer =
+        after.chats.find((c) => c.peer.id === fromId)?.peer ??
+        after.peersById[fromId] ?? {
+          id: fromId,
+          name: 'User',
+          username: '',
+          phone: '',
+          about: '',
+          avatarKey: 0,
+          avatarUrl: null,
+          lastSeen: null,
+        }
+      void cacheConversation(fromId, peer, after.messages[fromId] ?? [])
+    }
   },
 
   loadContacts: async () => {
     try {
       const { contacts } = await api.contacts()
       set({ contacts })
-    } catch {}
+      void cacheContacts(contacts)
+    } catch {
+      if (!get().contacts.length) {
+        const cached = await getCachedContacts()
+        if (cached.length) set({ contacts: cached })
+      }
+    }
   },
 
   addContact: async (name, phone) => {

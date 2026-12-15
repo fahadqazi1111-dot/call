@@ -23,9 +23,11 @@ class SocketClient {
     // Dev sandbox: no production env vars are set, so we keep the gateway
     // form — the URL carries the XTransformPort query param and the socket.io
     // path is '/' (derived from the URI), exactly as the Caddy gateway expects.
+    // NEXT_PUBLIC_SOCKET_URL can override the DEV target too (e.g. running the
+    // app on a plain localhost port with the mini-service on :3003).
     const production = process.env.NODE_ENV === 'production'
-    const target = production ? process.env.NEXT_PUBLIC_SOCKET_URL || '/' : '/?XTransformPort=3003'
-    const path = production ? process.env.NEXT_PUBLIC_SOCKET_PATH || '/socket.io/' : '/'
+    const target = process.env.NEXT_PUBLIC_SOCKET_URL || (production ? '/' : '/?XTransformPort=3003')
+    const path = process.env.NEXT_PUBLIC_SOCKET_PATH || (production ? '/socket.io/' : '/')
     const s = io(target, {
       path,
       // Polling FIRST: Hostinger shared hosting (and many corporate proxies)

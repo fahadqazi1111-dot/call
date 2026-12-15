@@ -14,6 +14,8 @@ import {
 } from '@/lib/callapp/firebaseClient'
 import { Toaster, toast } from 'sonner'
 import { useUrlRouter } from '@/lib/callapp/urlRouter'
+import { attachNetListener, getNativeLaunchData, isNativeApp, onNativePushTap, probeReachable, registerOfflineServiceWorker } from '@/lib/callapp/native'
+import { OfflineBanner } from './OfflineBanner'
 import { SplashScreen } from './SplashScreen'
 import { OnboardingScreen } from './OnboardingScreen'
 import { AuthScreen } from './AuthScreen'
@@ -71,6 +73,70 @@ function DeepLinkHandler() {
       window.removeEventListener('call:open-live', openLive)
     }
   }, [])
+  return null
+}
+
+/** Push-notification taps (native app):
+ *  - cold start: the notification that launched the app (NativeAppBridge.getLaunchData)
+ *  - warm resume: a live `pushTap` event while the app is open
+ *  `message` taps open the conversation with that peer. */
+function NativePushTapHandler() {
+  const phase = useApp((s) => s.phase)
+  useEffect(() => {
+    if (!isNativeApp()) return
+    if (phase !== 'main') return
+
+    const openFromData = (data: Record<string, unknown>) => {
+      const refType = typeof data.refType === 'string' ? data.refType : ''
+      const peerId = typeof data.peerId === 'string' ? data.peerId : ''
+      // ignore stale launch payloads (older than 10 minutes)
+      const at = typeof data.at === 'string' || typeof data.at === 'number' ? Number(data.at) : Date.now()
+      if (Date.now() - at > 10 * 60_000) return
+      if (refType === 'message' && peerId) {
+        useApp.getState().setTab('chats')
+        useApp.getState().setOverlay(null)
+        useApp.getState().openChat(peerId)
+      } else if (refType === 'live') {
+        useApp.getState().setTab('live')
+      } else if (refType === 'room') {
+        useApp.getState().setTab('rooms')
+      }
+    }
+
+    void getNativeLaunchData().then((data) => {
+      if (data) openFromData(data as Record<string, unknown>)
+    })
+    const off = onNativePushTap((data) => openFromData(data as Record<string, unknown>))
+    return off
+  }, [phase])
+  return null
+}
+
+/** Connectivity monitor + offline service worker (native app only). */
+function NativeRuntime() {
+  const me = useApp((s) => s.me)
+  useEffect(() => {
+    if (!isNativeApp()) return
+    void registerOfflineServiceWorker()
+    if (!me) return
+    // live connectivity → store.offline (drives the banner + the outbox)
+    const off = attachNetListener((online) => {
+      useApp.getState().setOffline(!online)
+    })
+    // WebView freeze on Android/iOS can swallow window.online — probe when the
+    // app comes back to the foreground and resync if the net is truly back.
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      void probeReachable(4500).then((ok) => {
+        if (ok) useApp.getState().setOffline(false)
+      })
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      off()
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [me])
   return null
 }
 
@@ -204,12 +270,23 @@ export function AppRoot() {
   const inMain = phase === 'main' && !!me
   const inConsole = inMain && isStaff && staffView === 'console'
 
+  // native runtime layers (banner + push taps + net monitor) — mounted in
+  // EVERY branch so they never unmount across auth/main transitions
+  const nativeRuntime = (
+    <>
+      <NativeRuntime />
+      <NativePushTapHandler />
+      <OfflineBanner />
+    </>
+  )
+
   /* ---------- staff console: admin/team land here straight after login ---------- */
   if (inConsole) {
     return (
       <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-white">
         <AdminPanel mode="console" />
         {call && <CallOverlay state={call} />}
+        {nativeRuntime}
         <Toaster position="top-center" richColors />
       </div>
     )
@@ -233,6 +310,7 @@ export function AppRoot() {
           </div>
         )}
         {call && <CallOverlay state={call} />}
+        {nativeRuntime}
         <Toaster position="top-center" richColors />
       </div>
     )
@@ -248,6 +326,7 @@ export function AppRoot() {
         <ConferenceInviteUI />
         <ConferenceComposerSheet />
         {call && <CallOverlay state={call} />}
+        {nativeRuntime}
         <Toaster position="bottom-right" richColors />
       </div>
     )
@@ -282,7 +361,7 @@ export function AppRoot() {
             {tab === 'contacts' && <ContactsTab />}
             {tab === 'profile' && <ProfileTab />}
           </div>
-          {openPeerId && <ChatScreen peerId={openPeerId} />}
+          {openPeerId && <ChatScreen key={openPeerId} peerId={openPeerId} />}
           <TabBar />
         </>
       ) : phase === 'auth' ? (
@@ -296,6 +375,7 @@ export function AppRoot() {
       <ConferenceInviteUI />
       <ConferenceComposerSheet />
       <DeepLinkHandler />
+      {nativeRuntime}
       {call && <CallOverlay state={call} />}
       <Toaster position="top-center" richColors />
     </div>

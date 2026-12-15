@@ -1,11 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { CallWordmark } from './CallLogo'
 import { LegalFooter } from './LegalFooter'
-import { CountryPicker } from './CountryPicker'
+import { PhoneField } from './PhoneField'
+import { parseSmartPhone } from '@/lib/callapp/phone'
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp'
 import {
   AlertCircle,
@@ -343,10 +344,18 @@ export function AuthScreen() {
     return () => window.clearTimeout(t)
   }, [googleResendIn])
 
-  const signupPhone = () => `${country}${phone.replace(/\D/g, '')}`
-  const loginPhone = () => `${country}${idDigits}`
+  /**
+   * WhatsApp-style smart phone resolution: the raw input (local "03325601…",
+   * international "+92…"/"0092…", or a manually retyped dial code) is parsed
+   * against the selected country and reduced to the exact E.164 digits the
+   * backend stores — trunk "0" never duplicates, the country code never
+   * doubles, and the picker auto-switches when a full international number
+   * is typed. See lib/callapp/phone.ts.
+   */
+  const signupPhone = () => parseSmartPhone(phone, country).e164
+  const loginPhone = () => parseSmartPhone(identifier, country).e164
   const activePhone = mode === 'signup' ? signupPhone() : loginPhone()
-  const googleFullPhone = () => `${country}${googlePhone.replace(/\D/g, '')}`
+  const googleFullPhone = () => parseSmartPhone(googlePhone, country).e164
 
   const goStart = () => {
     setError('')
@@ -789,6 +798,7 @@ export function AuthScreen() {
 
   /* ---------- derived form state ---------- */
 
+  const loginSmartPhone = useMemo(() => parseSmartPhone(identifier, country), [identifier, country])
   const loginEmailReady = EMAIL_RE.test(identifier.trim()) && password.length > 0
   const loginPhoneReady = idDigits.length >= 7
   const loginReady = loginMethod === 'email' ? loginEmailReady : loginPhoneReady
@@ -800,7 +810,7 @@ export function AuthScreen() {
 
   const header = (() => {
     if (step === 'otp')
-      return { t: 'Verify your number', s: `We sent a 6-digit code to ${country} ${activePhone.replace(country, '')}` }
+      return { t: 'Verify your number', s: `We sent a 6-digit code to ${loginSmartPhone.international}` }
     if (step === 'forgot')
       return { t: 'Reset your password', s: 'Enter your account email — we will send you a 6-digit code.' }
     if (step === 'reset')
@@ -818,7 +828,7 @@ export function AuthScreen() {
     if (step === 'google_otp')
       return {
         t: 'Enter the code',
-        s: `We sent a code to ${country} ${googleFullPhone().replace(country, '')}.`,
+        s: `We sent a code to ${parseSmartPhone(googlePhone, country).international}.`,
       }
     return mode === 'login'
       ? { t: 'Welcome back', s: 'Log in with your email or phone number.' }
@@ -999,26 +1009,16 @@ export function AuthScreen() {
                 ) : (
                   <div className="mt-5">
                     <FieldLabel>Phone number</FieldLabel>
-                    <div className="flex gap-2.5">
-                      <CountryPicker value={country} onChange={setCountry} />
-                      <div className="relative min-w-0 flex-1">
-                        <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
-                          <Smartphone size={18} />
-                        </span>
-                        <input
-                          className="app-input w-full has-icon"
-                          inputMode="tel"
-                          autoCapitalize="none"
-                          autoComplete="tel"
-                          placeholder="3XX 1234567"
-                          value={identifier}
-                          onChange={(e) => setIdentifier(e.target.value)}
-                          onKeyDown={(e) => e.key === 'Enter' && loginReady && !busy && submitLogin()}
-                        />
-                      </div>
-                    </div>
+                    <PhoneField
+                      country={country}
+                      onCountryChange={setCountry}
+                      value={identifier}
+                      onChange={setIdentifier}
+                      onEnter={() => loginReady && !busy && submitLogin()}
+                    />
                     <p className="mt-1.5 text-[11.5px] leading-4 text-[#9AA8C7]">
-                      We will send you a one-time code to verify your number.
+                      Local or international — e.g. <b>0332 5601789</b> is understood as{' '}
+                      <b>+92 332 5601789</b> automatically. We will send you a one-time code to verify your number.
                     </p>
 
                     <button
@@ -1109,25 +1109,17 @@ export function AuthScreen() {
                   <FieldLabel>
                     Phone number <span className="font-normal text-cmut">(required — we verify it)</span>
                   </FieldLabel>
-                  <div className="flex gap-2.5">
-                    <CountryPicker value={country} onChange={setCountry} />
-                    <div className="relative min-w-0 flex-1">
-                      <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
-                        <Smartphone size={18} />
-                      </span>
-                      <input
-                        className="app-input w-full has-icon"
-                        inputMode="tel"
-                        placeholder="3XX 1234567"
-                        value={phone}
-                        onChange={(e) => {
-                          setPhone(e.target.value)
-                          setPhoneVerified(false)
-                          setPhoneSent(false)
-                        }}
-                      />
-                    </div>
-                  </div>
+                  <PhoneField
+                    country={country}
+                    onCountryChange={setCountry}
+                    value={phone}
+                    onChange={(v) => {
+                      setPhone(v)
+                      setPhoneVerified(false)
+                      setPhoneSent(false)
+                    }}
+                    placeholder="3XX 1234567"
+                  />
                 </div>
 
                 {/* Email (optional, but if entered, must be verified) */}
@@ -1543,27 +1535,16 @@ export function AuthScreen() {
                 <FieldLabel>
                   Phone number <span className="font-normal text-cmut">(required to finish sign-up)</span>
                 </FieldLabel>
-                <div className="flex gap-2.5">
-                  <CountryPicker value={country} onChange={setCountry} />
-                  <div className="relative min-w-0 flex-1">
-                    <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
-                      <Smartphone size={18} />
-                    </span>
-                    <input
-                      className="app-input w-full has-icon"
-                      inputMode="tel"
-                      placeholder="3XX 1234567"
-                      value={googlePhone}
-                      autoFocus
-                      onChange={(e) => setGooglePhone(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !busy && googlePhone.replace(/\D/g, '').length >= 7) {
-                          void sendGooglePhoneCode()
-                        }
-                      }}
-                    />
-                  </div>
-                </div>
+                <PhoneField
+                  country={country}
+                  onCountryChange={setCountry}
+                  value={googlePhone}
+                  onChange={setGooglePhone}
+                  autoFocus
+                  onEnter={() => {
+                    if (!busy && googlePhone.replace(/\D/g, '').length >= 7) void sendGooglePhoneCode()
+                  }}
+                />
                 <p className="mt-1.5 text-[11.5px] leading-4 text-[#9AA8C7]">
                   We never create an account from Google alone — your phone proves you&apos;re real and lets
                   contacts find you.

@@ -5,7 +5,7 @@ import { Avatar, OfficialAvatar } from './Avatar'
 import { StoriesTray } from './StoriesTray'
 import { StaffTick } from './StaffTick'
 import {
-  Search, Plus, Mic, Video, Phone, Check, CheckCheck, MessageSquare, Camera,
+  Search, Plus, Mic, Video, Phone, Check, CheckCheck, MessageSquare, Camera, Clock,
   MoreVertical, Archive, ArchiveRestore, Bell, BellOff, Ban, ShieldBan, Flag, Trash2, CircleUserRound,
 } from 'lucide-react'
 import { useApp } from '@/lib/callapp/store'
@@ -471,7 +471,8 @@ function PreviewIcon({ chat }: { chat: ChatSummary }) {
     return <Phone size={15} className={missed ? 'flex-none text-cred' : 'flex-none text-cgreen'} />
   }
   if (lm.mine) {
-    // sent ✓ → delivered ✓✓ (grey) → read ✓✓ (blue)
+    // pending (offline queue) → clock · sent ✓ → delivered ✓✓ (grey) → read ✓✓ (blue)
+    if (lm.pending) return <Clock size={15} className="flex-none text-cred" />
     return lm.readAt ? (
       <CheckCheck size={15} className="flex-none text-cbrand" />
     ) : lm.deliveredAt ? (

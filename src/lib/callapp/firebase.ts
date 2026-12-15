@@ -1,7 +1,7 @@
 import { initializeApp, cert, getApps, type App } from 'firebase-admin'
 import { getMessaging, type MulticastMessage } from 'firebase-admin/messaging'
 import { db } from '@/lib/db'
-import { getSetting } from '@/lib/callapp/server'
+import { getSetting } from './server'
 
 /**
  * Firebase Admin SDK wrapper for sending push notifications via FCM.
@@ -87,6 +87,16 @@ export interface PushPayload {
 /**
  * Send a push notification to ALL of a user's registered devices.
  * Silently no-ops if Firebase is not configured or the user has no tokens.
+ *
+ * ANDROID (in.callapp.app): DATA-ONLY messages. A `notification` payload on
+ * Android is displayed by the system tray ITSELF when the app is killed —
+ * our MyFcmService never sees it, so the tap cannot carry deep-link data.
+ * With a data-only message MyFcmService ALWAYS receives it (foreground,
+ * background, killed), builds the heads-up banner itself, and attaches the
+ * data to the launch intent → tapping opens the exact chat.
+ *
+ * iOS / web: classic `notification` + `data` (iOS needs the aps alert for
+ * visible background notifications; the data rides along for deep links).
  */
 export async function sendPushToUser(userId: string, payload: PushPayload): Promise<void> {
   try {
@@ -95,51 +105,84 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
 
     const tokens = await db.deviceToken.findMany({
       where: { userId },
-      select: { token: true, id: true },
+      select: { token: true, platform: true },
     })
     if (tokens.length === 0) return // No registered devices
 
-    const message: MulticastMessage = {
-      tokens: tokens.map(t => t.token),
-      notification: {
-        title: payload.title,
-        body: payload.body,
-        ...(payload.imageUrl ? { imageUrl: payload.imageUrl } : {}),
-      },
-      data: payload.data || {},
-      android: { priority: 'high' },
-      apns: { payload: { aps: { sound: 'default' } } },
+    // title/body also travel inside `data` so the Android banner builder and
+    // the notification-tap handler can both use them
+    const data = {
+      title: payload.title,
+      body: payload.body,
+      ...(payload.data || {}),
     }
 
-    const response = await getMessaging(app).sendEachForMulticast(message)
+    const androidTokens = tokens.filter((t) => t.platform === 'android').map((t) => t.token)
+    const otherTokens = tokens.filter((t) => t.platform !== 'android').map((t) => t.token)
+    const messaging = getMessaging(app)
 
-    // Clean up invalid tokens (FCM returns errors for expired/unregistered tokens)
-    if (response.failureCount > 0) {
-      const invalidTokens: string[] = []
-      response.responses.forEach((resp, idx) => {
-        if (!resp.success && tokens[idx]) {
-          const err = resp.error
-          // These error codes mean the token is permanently invalid
-          if (err && (err.code === 'messaging/invalid-registration-token' ||
-                      err.code === 'messaging/registration-token-not-registered')) {
-            invalidTokens.push(tokens[idx].token)
-          }
-        }
-      })
-      if (invalidTokens.length > 0) {
-        await db.deviceToken.deleteMany({ where: { token: { in: invalidTokens } } })
-        console.log(`[firebase] cleaned up ${invalidTokens.length} invalid tokens`)
+    // ---- Android: data-only (deep-link-safe in every app state) ----
+    if (androidTokens.length) {
+      const androidMsg: MulticastMessage = {
+        tokens: androidTokens,
+        data,
+        android: { priority: 'high' },
       }
+      await reportInvalidTokens(
+        await messaging.sendEachForMulticast(androidMsg),
+        androidTokens,
+      )
+    }
+
+    // ---- iOS + web browsers: notification + data ----
+    if (otherTokens.length) {
+      const otherMsg: MulticastMessage = {
+        tokens: otherTokens,
+        notification: {
+          title: payload.title,
+          body: payload.body,
+          ...(payload.imageUrl ? { imageUrl: payload.imageUrl } : {}),
+        },
+        data,
+        android: { priority: 'high' },
+        apns: { payload: { aps: { sound: 'default' } } },
+      }
+      await reportInvalidTokens(
+        await messaging.sendEachForMulticast(otherMsg),
+        otherTokens,
+      )
     }
 
     // Update lastUsed on successful sends
     await db.deviceToken.updateMany({
-      where: { token: { in: tokens.map(t => t.token) } },
+      where: { token: { in: tokens.map((t) => t.token) } },
       data: { lastUsed: new Date() },
     })
   } catch (e) {
     console.error('[firebase] sendPushToUser failed:', e)
     // Never throw — push is best-effort, should not break the app
+  }
+}
+
+/** Clean up tokens FCM permanently rejected. */
+async function reportInvalidTokens(
+  response: { failureCount: number; responses: { success: boolean; error?: { code?: string } | null }[] },
+  tokens: string[],
+): Promise<void> {
+  if (!response.failureCount) return
+  const invalidTokens: string[] = []
+  response.responses.forEach((resp, idx) => {
+    if (!resp.success && tokens[idx]) {
+      const err = resp.error
+      if (err && (err.code === 'messaging/invalid-registration-token' ||
+                  err.code === 'messaging/registration-token-not-registered')) {
+        invalidTokens.push(tokens[idx])
+      }
+    }
+  })
+  if (invalidTokens.length > 0) {
+    await db.deviceToken.deleteMany({ where: { token: { in: invalidTokens } } })
+    console.log(`[firebase] cleaned up ${invalidTokens.length} invalid tokens`)
   }
 }
 

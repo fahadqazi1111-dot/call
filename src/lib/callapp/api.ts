@@ -46,15 +46,25 @@ import type {
 } from './types'
 
 const TOKEN_KEY = 'call.auth.token'
+/** cookie mirror of the token — native push registrars use it (see setToken) */
+const AUTH_COOKIE = 'call_auth_token'
 
 /** API error carrying the server-side error code (e.g. ai_high_traffic). */
 export class ApiError extends Error {
   code?: string
-  constructor(message: string, code?: string) {
+  status?: number
+  constructor(message: string, code?: string, status?: number) {
     super(message)
     this.name = 'ApiError'
     this.code = code
+    this.status = status
   }
+}
+
+/** True when the request never reached the server (offline / DNS / timeout). */
+export function isNetworkError(e: unknown): boolean {
+  if (e instanceof ApiError) return false // server answered — not offline
+  return e instanceof TypeError || (e instanceof Error && /fetch|network/i.test(e.message))
 }
 
 export function getToken(): string | null {
@@ -64,8 +74,21 @@ export function getToken(): string | null {
 
 export function setToken(token: string | null) {
   if (typeof window === 'undefined') return
-  if (token) localStorage.setItem(TOKEN_KEY, token)
-  else localStorage.removeItem(TOKEN_KEY)
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token)
+    // Mirror the session token into a cookie so the NATIVE app layers
+    // (Android PushRegistrar / iOS PushRegistrar) can attach the logged-in
+    // user when they POST /api/push/register natively — they cannot read
+    // localStorage. Cookie is same-origin, SameSite=Lax, Secure.
+    try {
+      document.cookie = `${AUTH_COOKIE}=${encodeURIComponent(token)}; path=/; max-age=${60 * 60 * 24 * 180}; Secure; SameSite=Lax`
+    } catch {}
+  } else {
+    localStorage.removeItem(TOKEN_KEY)
+    try {
+      document.cookie = `${AUTH_COOKIE}=; path=/; max-age=0; Secure; SameSite=Lax`
+    } catch {}
+  }
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -82,7 +105,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     window.dispatchEvent(new CustomEvent('call:unauthorized'))
   }
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError((data as { error?: string })?.error || `Request failed (${res.status})`, (data as { code?: string })?.code)
+  if (!res.ok) throw new ApiError((data as { error?: string })?.error || `Request failed (${res.status})`, (data as { code?: string })?.code, res.status)
   return data as T
 }
 
