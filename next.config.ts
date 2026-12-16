@@ -82,6 +82,10 @@ startCallServiceWatchdog();
 const nextConfig: NextConfig = {
   output: "standalone",
   /* config options here */
+  // Next 16 dev server blocks cross-origin dev resources (HMR, dev fonts)
+  // unless the origin is explicitly allowed — without this, opening the dev
+  // server via 127.0.0.1 renders a blank page in the browser.
+  allowedDevOrigins: ["127.0.0.1", "localhost"],
   typescript: {
     ignoreBuildErrors: true,
   },

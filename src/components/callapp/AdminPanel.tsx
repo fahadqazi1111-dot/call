@@ -7,7 +7,7 @@ import {
   Loader2, Ban, DollarSign, Radio, Clapperboard, Trash2, Plus, Mail, Send,
   LogOut, LayoutDashboard, UserPlus, ShieldCheck, KeyRound, Smartphone,
   Landmark, FlaskConical, TrendingUp, Percent, ReceiptText, Wallet, Check, Flag, PhoneCall, Sparkles,
-  MessageSquare, Coins, Bell, Settings,
+  MessageSquare, Coins, Bell, Settings, Menu, Plug, Globe, Server, Trash,
 } from 'lucide-react'
 import { api } from '@/lib/callapp/api'
 import { useApp } from '@/lib/callapp/store'
@@ -16,7 +16,7 @@ import { StaffTick } from './StaffTick'
 import { ConfirmDialog, InputDialog, FormDialog } from './admin/AdminDialogs'
 import type { AdminPaymentRow, AdminReportRow, AdminWithdrawalRow, BroadcastRow, CoinPack, CoinSettings, FinanceSummary, GiftItem } from '@/lib/callapp/types'
 
-type Section = 'overview' | 'users' | 'team' | 'gifts' | 'coins' | 'finance' | 'withdrawals' | 'moderation' | 'ai' | 'ads' | 'calls' | 'app' | 'broadcast' | 'smtp' | 'auth' | 'push'
+type Section = 'overview' | 'users' | 'team' | 'gifts' | 'coins' | 'finance' | 'withdrawals' | 'moderation' | 'ai' | 'ads' | 'integrations' | 'app' | 'broadcast' | 'auth' | 'push'
 
 interface StaffMember {
   id: string
@@ -47,6 +47,7 @@ export function AdminPanel({ onClose, mode = 'overlay' }: { onClose?: () => void
   const isAdmin = me?.role === 'admin'
   const isStaff = isAdmin || me?.role === 'team'
   const [section, setSection] = useState<Section>('overview')
+  const [navOpen, setNavOpen] = useState(false)
 
   if (!isStaff) {
     return (
@@ -68,30 +69,99 @@ export function AdminPanel({ onClose, mode = 'overlay' }: { onClose?: () => void
     )
   }
 
-  const navItems = (
+  const NAV_GROUPS = (
     [
-      { id: 'overview', label: 'Overview', Icon: ShieldAlert, adminOnly: false },
-      { id: 'finance', label: 'Finance', Icon: DollarSign, adminOnly: false },
-      { id: 'users', label: 'Users', Icon: Users, adminOnly: false },
-      { id: 'team', label: 'Team', Icon: UserPlus, adminOnly: true },
-      { id: 'gifts', label: 'Gifts & pricing', Icon: Gift, adminOnly: false },
-      { id: 'coins', label: 'Coin system', Icon: Coins, adminOnly: false },
-      { id: 'withdrawals', label: 'Withdrawals', Icon: Landmark, adminOnly: false },
-      { id: 'moderation', label: 'Moderation', Icon: Radio, adminOnly: false },
-      { id: 'ai', label: 'CALL AI', Icon: Bot, adminOnly: false },
-      { id: 'calls', label: 'Calls & Conference', Icon: PhoneCall, adminOnly: true },
-      { id: 'app', label: 'App experience', Icon: Sparkles, adminOnly: true },
-      { id: 'ads', label: 'Ads', Icon: ImageIcon, adminOnly: false },
-      { id: 'broadcast', label: 'Messages', Icon: Megaphone, adminOnly: true },
-      { id: 'push', label: 'Push', Icon: Bell, adminOnly: true },
-      { id: 'auth', label: 'Authentication', Icon: ShieldCheck, adminOnly: true },
-      { id: 'smtp', label: 'Email / SMTP', Icon: Mail, adminOnly: true },
+      {
+        label: 'General',
+        items: [
+          { id: 'overview', label: 'Overview', Icon: ShieldAlert, adminOnly: false },
+          { id: 'finance', label: 'Finance', Icon: DollarSign, adminOnly: false },
+          { id: 'users', label: 'Users', Icon: Users, adminOnly: false },
+          { id: 'withdrawals', label: 'Withdrawals', Icon: Landmark, adminOnly: false },
+          { id: 'team', label: 'Team', Icon: UserPlus, adminOnly: true },
+        ],
+      },
+      {
+        label: 'Engagement',
+        items: [
+          { id: 'gifts', label: 'Gifts & pricing', Icon: Gift, adminOnly: false },
+          { id: 'coins', label: 'Coin system', Icon: Coins, adminOnly: false },
+          { id: 'ads', label: 'Ads', Icon: ImageIcon, adminOnly: false },
+          { id: 'moderation', label: 'Moderation', Icon: Radio, adminOnly: false },
+          { id: 'ai', label: 'CALL AI', Icon: Bot, adminOnly: false },
+          { id: 'broadcast', label: 'Messages', Icon: Megaphone, adminOnly: true },
+        ],
+      },
+      {
+        label: 'Platform',
+        items: [
+          { id: 'integrations', label: 'APIs & connections', Icon: Plug, adminOnly: true },
+          { id: 'push', label: 'Push', Icon: Bell, adminOnly: true },
+          { id: 'auth', label: 'Authentication', Icon: ShieldCheck, adminOnly: true },
+          { id: 'app', label: 'App experience', Icon: Sparkles, adminOnly: true },
+        ],
+      },
     ] as const
-  ).filter((item) => isAdmin || !item.adminOnly)
+  ).map((g) => ({ label: g.label, items: g.items.filter((i) => isAdmin || !i.adminOnly) }))
+
+  const activeLabel =
+    NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === section)?.label || 'Overview'
+
+  const goTo = (id: Section) => {
+    setSection(id)
+    setNavOpen(false)
+  }
 
   return (
     <div className="fixed inset-0 z-[88] flex flex-col bg-white">
-      <header className="flex items-center gap-3 border-b border-cline px-4 py-3.5">
+      {/* ---------- mobile header (compact, touch-friendly) ---------- */}
+      <header className="flex items-center gap-2.5 border-b border-cline px-3 py-2.5 md:hidden">
+        <button
+          className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-csoft text-cbrand"
+          onClick={() => setNavOpen(true)}
+          aria-label="Open menu"
+        >
+          <Menu size={20} />
+        </button>
+        <div className="min-w-0 flex-1">
+          <h2 className="flex items-center gap-1.5 truncate text-[15px] font-extrabold text-cink">
+            {activeLabel}
+            <StaffTick role={me?.role} isOfficial={me?.isOfficial} size={13} />
+          </h2>
+          <p className="truncate text-[11px] text-cmut">CALL Control Center</p>
+        </div>
+        {mode === 'overlay' ? (
+          <button
+            className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-cbg text-cmut hover:text-cbrand"
+            onClick={onClose}
+            aria-label="Close admin"
+          >
+            <X size={20} />
+          </button>
+        ) : (
+          <>
+            <button
+              className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-csoft text-cbrand"
+              onClick={() => setStaffView('app')}
+              aria-label="Open user app"
+              title="Open user app"
+            >
+              <Smartphone size={18} />
+            </button>
+            <button
+              className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-red-50 text-cred"
+              onClick={() => useApp.getState().logout()}
+              aria-label="Log out"
+              title="Log out"
+            >
+              <LogOut size={18} />
+            </button>
+          </>
+        )}
+      </header>
+
+      {/* ---------- desktop header ---------- */}
+      <header className="hidden items-center gap-3 border-b border-cline px-4 py-3.5 md:flex">
         {mode === 'overlay' ? (
           <button className="rounded-full bg-cbg p-2 text-cmut hover:text-cbrand" onClick={onClose} aria-label="Close admin">
             <X size={20} />
@@ -124,24 +194,95 @@ export function AdminPanel({ onClose, mode = 'overlay' }: { onClose?: () => void
         </button>
       </header>
 
+      {/* ---------- mobile navigation drawer ---------- */}
+      {navOpen && (
+        <div className="fixed inset-0 z-[95] md:hidden" role="dialog" aria-modal="true" aria-label="Admin menu">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setNavOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 flex w-[86%] max-w-[300px] flex-col bg-white shadow-2xl">
+            <div className="flex items-center gap-2.5 border-b border-cline px-4 py-3.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-csoft text-cbrand">
+                <LayoutDashboard size={17} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[14px] font-extrabold text-cink">Control Center</p>
+                <p className="truncate text-[11px] text-cmut">{me?.name} · {isAdmin ? 'Admin' : 'Team member'}</p>
+              </div>
+              <button
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-cbg text-cmut"
+                onClick={() => setNavOpen(false)}
+                aria-label="Close menu"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <nav className="app-scroll flex-1 overflow-y-auto px-3 py-3">
+              {NAV_GROUPS.map((group) => (
+                <div key={group.label} className="mb-4 last:mb-0">
+                  <p className="px-3 pb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-cmut">
+                    {group.label}
+                  </p>
+                  {group.items.map(({ id, label, Icon }) => (
+                    <button
+                      key={id}
+                      className={`mb-1 flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[13.5px] font-semibold ${
+                        section === id ? 'bg-cbrand text-white' : 'text-cink hover:bg-cbg'
+                      }`}
+                      onClick={() => goTo(id)}
+                    >
+                      <Icon size={18} className="flex-none" />
+                      <span className="min-w-0 flex-1 truncate">{label}</span>
+                      {section === id && <Check size={15} className="flex-none" />}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </nav>
+            <div className="flex gap-2 border-t border-cline px-3 py-3">
+              <button
+                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[14px] bg-csoft text-[12.5px] font-bold text-cbrand"
+                onClick={() => {
+                  setNavOpen(false)
+                  setStaffView('app')
+                }}
+              >
+                <Smartphone size={15} /> Open user app
+              </button>
+              <button
+                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[14px] bg-red-50 text-[12.5px] font-bold text-cred"
+                onClick={() => useApp.getState().logout()}
+              >
+                <LogOut size={15} /> Log out
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
       <div className="flex min-h-0 flex-1">
-        {/* section rail */}
-        <nav className="app-scroll w-[52px] shrink-0 overflow-y-auto border-r border-cline py-3 md:w-[200px] md:px-3">
-          {navItems.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              className={`mb-1.5 flex w-full items-center gap-2.5 rounded-[12px] px-3 py-2.5 text-left text-[13px] font-semibold ${
-                section === id ? 'bg-cbrand text-white' : 'text-cmut hover:bg-cbg'
-              }`}
-              onClick={() => setSection(id)}
-            >
-              <Icon size={17} className="flex-none" />
-              <span className="hidden md:inline">{label}</span>
-            </button>
+        {/* ---------- desktop sidebar (labels + groups) ---------- */}
+        <nav className="app-scroll hidden w-[216px] shrink-0 overflow-y-auto border-r border-cline px-3 py-4 md:block">
+          {NAV_GROUPS.map((group, gi) => (
+            <div key={group.label} className={gi > 0 ? 'pt-4' : ''}>
+              <p className="px-3 pb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-cmut">
+                {group.label}
+              </p>
+              {group.items.map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  className={`mb-1 flex w-full items-center gap-2.5 rounded-[12px] px-3 py-2.5 text-left text-[13px] font-semibold ${
+                    section === id ? 'bg-cbrand text-white' : 'text-cmut hover:bg-cbg'
+                  }`}
+                  onClick={() => setSection(id)}
+                >
+                  <Icon size={17} className="flex-none" />
+                  <span className="min-w-0 flex-1 truncate">{label}</span>
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
 
-        <div className="app-scroll flex-1 overflow-y-auto px-4 py-4">
+        <div className="app-scroll flex-1 overflow-y-auto px-4 py-4 md:px-6 md:py-5">
           {section === 'overview' && <OverviewSection />}
           {section === 'users' && <UsersSection />}
           {section === 'team' && isAdmin && <TeamSection />}
@@ -151,13 +292,12 @@ export function AdminPanel({ onClose, mode = 'overlay' }: { onClose?: () => void
           {section === 'withdrawals' && <WithdrawalsSection />}
           {section === 'moderation' && <ModerationSection />}
           {section === 'ai' && <AiSection />}
-          {section === 'calls' && isAdmin && <CallsSection />}
+          {section === 'integrations' && isAdmin && <IntegrationsSection />}
           {section === 'app' && isAdmin && <AppSection />}
           {section === 'ads' && <AdsSection />}
           {section === 'broadcast' && isAdmin && <BroadcastSection />}
           {section === 'push' && isAdmin && <PushSection />}
           {section === 'auth' && isAdmin && <AuthSection />}
-          {section === 'smtp' && isAdmin && <SmtpSection />}
         </div>
       </div>
     </div>
@@ -269,7 +409,7 @@ function UsersSection() {
     setLoading(false)
   }
   useEffect(() => {
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
   }, [])
 
   const act = async (id: string, action: string, value?: number, note?: string) => {
@@ -360,8 +500,8 @@ function UsersSection() {
 
   return (
     <div>
-      <div className="flex items-center gap-2 pb-3">
-        <h3 className="flex-1 text-[15px] font-extrabold text-cink">Users</h3>
+      <div className="flex flex-wrap items-center gap-2 pb-3">
+        <h3 className="w-full text-[15px] font-extrabold text-cink sm:w-auto sm:flex-1">Users</h3>
         {isAdmin && (
           <button
             className="flex items-center gap-1.5 rounded-full bg-cbrand px-3.5 py-2 text-[12px] font-bold text-white"
@@ -371,7 +511,7 @@ function UsersSection() {
           </button>
         )}
         <input
-          className="h-10 w-48 min-w-0 rounded-[12px] bg-[#F0F3FA] px-3 text-[13px] outline-none"
+          className="h-10 w-full min-w-0 rounded-[12px] bg-[#F0F3FA] px-3 text-[13px] outline-none sm:order-2 sm:w-56"
           placeholder="Search name/phone/email/@user"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -547,7 +687,7 @@ function GiftsSection() {
     setLoading(false)
   }
   useEffect(() => {
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
   }, [])
 
   const submitCreate = async (values: Record<string, string>) => {
@@ -604,7 +744,7 @@ function GiftsSection() {
 
   const toggle = async (g: GiftItem) => {
     await api.adminGiftUpdate(g.id, { active: !g.active })
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
   }
 
   const submitDelete = async () => {
@@ -1020,7 +1160,7 @@ function FinanceSection() {
     setLoading(false)
   }
   useEffect(() => {
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
   }, [])
   const money = (n: number) => `$${(n || 0).toFixed(2)}`
   const wd = summary?.withdrawalTotals ?? {}
@@ -1131,7 +1271,7 @@ function FinanceSection() {
 
           <h4 className="pb-2 pt-5 text-[13.5px] font-extrabold text-cink">Transactions (latest {txs.length})</h4>
           <div className="overflow-hidden rounded-[14px] border border-cline">
-            <div className="max-h-[420px] overflow-y-auto app-scroll">
+            <div className="app-scroll max-h-none overflow-y-auto md:max-h-[420px]">
               {txs.length === 0 && <p className="p-5 text-center text-[12.5px] text-cmut">No transactions match the filters</p>}
               {txs.map((t) => (
                 <div key={t.id} className="flex items-center gap-2.5 border-b border-cline px-3.5 py-2.5 last:border-b-0">
@@ -1175,7 +1315,7 @@ function WithdrawalsSection() {
     setLoading(false)
   }
   useEffect(() => {
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
   }, [])
 
   // Direct actions that don't need a prompt (under_review / approve).
@@ -1337,16 +1477,16 @@ function ModerationSection() {
     } catch {}
   }
   useEffect(() => {
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
   }, [])
   const act = async (type: 'room' | 'live' | 'story', id: string) => {
     await api.adminModerate(type, id)
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
   }
   const reportAct = async (id: string, action: 'ban' | 'resolve' | 'dismiss') => {
     try {
       await api.adminModerate('report', id, action)
-      queueMicrotask(() => void load())
+      Promise.resolve().then(() => void load())
     } catch (e) {
       toast((e as Error).message)
     }
@@ -1469,7 +1609,7 @@ function AiSection() {
     } catch {}
   }
   useEffect(() => {
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
   }, [])
   const save = async () => {
     setSaving(true)
@@ -1579,7 +1719,7 @@ function AiSection() {
       {usage && (
         <div className="mt-6">
           <h4 className="pb-2 text-[14px] font-extrabold text-cink">Usage (last 7 days)</h4>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="rounded-[14px] border border-cline p-3.5 text-center">
               <p className="text-[20px] font-extrabold text-cink">{usage.totals.text}</p>
               <p className="text-[11px] text-cmut">Text messages</p>
@@ -1711,7 +1851,7 @@ function AppSection() {
     setLoading(false)
   }
   useEffect(() => {
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
   }, [])
   const save = async (next: boolean) => {
     setSaving(true)
@@ -1755,74 +1895,630 @@ function AppSection() {
   )
 }
 
-function CallsSection() {
-  const [maxParticipants, setMaxParticipants] = useState<number>(5)
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const load = async () => {
-    try {
-      const res = await api.adminSettings()
-      const calls = (res.settings?.calls ?? {}) as { maxConferenceParticipants?: number }
-      setMaxParticipants(Number(calls.maxConferenceParticipants ?? 5))
-    } catch {}
-    setLoading(false)
-  }
+/* =========================================================================
+ *  APIs & connections — ONE place for every external service:
+ *    1. Google Sign-In (Client ID + verify + guidance)
+ *    2. SMS / WhatsApp OTP delivery (provider creds + test connection)
+ *    3. Send test OTP to a real phone number
+ *    4. Email (SMTP) + send test email
+ *    5. Calling — conference limit + TURN/STUN servers + reachability test
+ * ======================================================================= */
+
+interface IceServerForm {
+  urls: string
+  username: string
+  credential: string
+}
+
+const ICE_FREE_DEFAULTS: IceServerForm[] = [
+  { urls: 'stun:stun.l.google.com:19302', username: '', credential: '' },
+  { urls: 'stun:stun1.l.google.com:19302', username: '', credential: '' },
+  { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+  { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+  { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
+]
+
+function IntegrationsSection() {
+  /* ---- Google Sign-In ---- */
+  const [googleId, setGoogleId] = useState('')
+  const [googleConfigured, setGoogleConfigured] = useState(false)
+  const [savingGoogle, setSavingGoogle] = useState(false)
+  const [testingGoogle, setTestingGoogle] = useState(false)
+  const [googleOrigin, setGoogleOrigin] = useState('https://callapp.in')
+
+  /* ---- OTP / WhatsApp delivery ---- */
+  const [otp, setOtp] = useState<OtpConfigForm | null>(null)
+  const [savingOtp, setSavingOtp] = useState(false)
+  const [connBusy, setConnBusy] = useState(false)
+  const [connResults, setConnResults] = useState<Record<string, { ok: boolean; error?: string }> | null>(null)
+  const [connMsg, setConnMsg] = useState('')
+
+  /* ---- Send test OTP ---- */
+  const [testPhone, setTestPhone] = useState('')
+  const [testChannel, setTestChannel] = useState<'auto' | 'sms' | 'whatsapp'>('auto')
+  const [sendingTest, setSendingTest] = useState(false)
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null)
+
+  /* ---- Calling (conference + ICE) ---- */
+  const [maxParticipants, setMaxParticipants] = useState(5)
+  const [ice, setIce] = useState<IceServerForm[]>([{ urls: '', username: '', credential: '' }])
+  const [savingCalls, setSavingCalls] = useState(false)
+  const [iceBusy, setIceBusy] = useState(false)
+  const [iceResults, setIceResults] = useState<Array<{ url: string; ok: boolean; latencyMs?: number; error?: string }> | null>(null)
+  const [iceMsg, setIceMsg] = useState('')
+
   useEffect(() => {
-    queueMicrotask(() => void load())
+    if (typeof window !== 'undefined' && window.location?.origin) setGoogleOrigin(window.location.origin)
+    void (async () => {
+      try {
+        const res = await api.adminSettings()
+        const a = (res.settings.auth ?? {}) as { googleClientId?: string }
+        const o = (res.settings.otp ?? {}) as Partial<OtpConfigForm>
+        const c = (res.settings.calls ?? {}) as {
+          maxConferenceParticipants?: number
+          iceServers?: Array<{ urls?: string | string[]; username?: string; credential?: string }>
+        }
+        setGoogleId(a.googleClientId ?? '')
+        setGoogleConfigured(!!a.googleClientId)
+        setOtp({
+          smsProvider: (o.smsProvider as 'none' | 'twilio' | 'vonage') || 'none',
+          twilioAccountSid: o.twilioAccountSid ?? '',
+          twilioAuthToken: o.twilioAuthToken ?? '',
+          twilioFromNumber: o.twilioFromNumber ?? '',
+          vonageApiKey: o.vonageApiKey ?? '',
+          vonageApiSecret: o.vonageApiSecret ?? '',
+          vonageFromNumber: o.vonageFromNumber ?? '',
+          whatsappApiKey: o.whatsappApiKey ?? '',
+          whatsappPhoneNumberId: o.whatsappPhoneNumberId ?? '',
+          whatsappFromNumber: o.whatsappFromNumber ?? '',
+        })
+        setMaxParticipants(Number(c.maxConferenceParticipants ?? 5))
+        const storedIce = Array.isArray(c.iceServers)
+          ? c.iceServers.map((s) => ({
+              urls: Array.isArray(s.urls) ? s.urls.join(', ') : String(s.urls ?? ''),
+              username: String(s.username ?? ''),
+              credential: String(s.credential ?? ''),
+            }))
+          : []
+        setIce(storedIce.length ? storedIce : [{ urls: '', username: '', credential: '' }])
+      } catch {
+        setOtp(OTP_CONFIG_DEFAULT)
+      }
+    })()
   }, [])
-  const save = async () => {
-    setSaving(true)
+
+  if (!otp) return <Loader2 className="mx-auto animate-spin text-cbrand" size={22} />
+
+  const setO = <K extends keyof OtpConfigForm>(k: K, v: OtpConfigForm[K]) =>
+    setOtp({ ...otp, [k]: v })
+
+  const twilioReady = !!(otp.twilioAccountSid && otp.twilioAuthToken && otp.twilioFromNumber)
+  const vonageReady = !!(otp.vonageApiKey && otp.vonageApiSecret && otp.vonageFromNumber)
+  const whatsappReady = !!(otp.whatsappApiKey && otp.whatsappPhoneNumberId)
+  const smsReady = otp.smsProvider === 'twilio' ? twilioReady : otp.smsProvider === 'vonage' ? vonageReady : false
+
+  const saveGoogle = async () => {
+    setSavingGoogle(true)
+    try {
+      await api.adminSaveSettings('auth', { googleClientId: googleId.trim() })
+      setGoogleConfigured(!!googleId.trim())
+      toast.success('Google Sign-In settings saved')
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSavingGoogle(false)
+    }
+  }
+
+  const runGoogleTest = async () => {
+    setTestingGoogle(true)
+    try {
+      const res = await api.adminGoogleTest(googleId.trim() || undefined)
+      if (res.ok) toast.success(res.message)
+      else toast.error(res.message)
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setTestingGoogle(false)
+    }
+  }
+
+  const saveOtp = async () => {
+    setSavingOtp(true)
+    try {
+      await api.adminSaveSettings('otp', otp)
+      toast.success('OTP delivery settings saved')
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSavingOtp(false)
+    }
+  }
+
+  const runConnectionTest = async () => {
+    setConnBusy(true)
+    setConnResults(null)
+    setConnMsg('')
+    try {
+      // pass the unsaved form values so the admin can test before saving
+      // (masked •• secrets fall back to the stored ones server-side)
+      const res = await api.adminOtpTest({ mode: 'connect', config: otp as unknown as Record<string, unknown> })
+      setConnResults(res.results ?? null)
+      setConnMsg(res.message || '')
+      if (res.ok) toast.success(res.message || 'Connection OK')
+      else toast.error(res.message || 'Connection test failed')
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setConnBusy(false)
+    }
+  }
+
+  const sendTestOtp = async () => {
+    if (!testPhone.trim()) {
+      toast.error('Enter a phone number first (e.g. +92332560178)')
+      return
+    }
+    setSendingTest(true)
+    setTestResult(null)
+    try {
+      const res = await api.adminOtpTest({
+        mode: 'deliver',
+        phone: testPhone.trim(),
+        channel: testChannel,
+        config: otp as unknown as Record<string, unknown>,
+      })
+      setTestResult({ ok: !!res.ok, message: res.message || res.error || '' })
+      if (res.ok) toast.success(res.message || 'Test OTP sent')
+      else toast.error(res.message || res.error || 'Delivery failed')
+    } catch (e) {
+      setTestResult({ ok: false, message: (e as Error).message })
+      toast.error((e as Error).message)
+    } finally {
+      setSendingTest(false)
+    }
+  }
+
+  const saveCalls = async () => {
+    setSavingCalls(true)
     try {
       const clamped = Math.min(12, Math.max(2, Math.floor(maxParticipants || 5)))
-      await api.adminSaveSettings('calls', { maxConferenceParticipants: clamped })
+      const cleanIce = ice
+        .map((s) => ({ ...s, urls: s.urls.trim() }))
+        .filter((s) => s.urls.length > 0)
+        .map((s) => ({
+          urls: s.urls.includes(',') ? s.urls.split(',').map((u) => u.trim()).filter(Boolean) : s.urls,
+          ...(s.username ? { username: s.username } : {}),
+          ...(s.credential ? { credential: s.credential } : {}),
+        }))
+      await api.adminSaveSettings('calls', {
+        maxConferenceParticipants: clamped,
+        ...(cleanIce.length ? { iceServers: cleanIce } : {}),
+      })
       setMaxParticipants(clamped)
-      toast.success('Conference settings saved')
+      toast.success('Calling settings saved')
     } catch (e) {
       toast.error((e as Error).message || 'Failed to save settings')
     } finally {
-      setSaving(false)
+      setSavingCalls(false)
     }
   }
-  if (loading) return <Loader2 className="mx-auto animate-spin text-cbrand" size={22} />
+
+  const runIceTest = async () => {
+    setIceBusy(true)
+    setIceResults(null)
+    setIceMsg('')
+    try {
+      const servers = ice
+        .map((s) => ({
+          urls: s.urls.includes(',')
+            ? s.urls.split(',').map((u) => u.trim()).filter(Boolean)
+            : s.urls.trim(),
+          ...(s.username ? { username: s.username } : {}),
+          ...(s.credential ? { credential: s.credential } : {}),
+        }))
+        .filter((s) => (Array.isArray(s.urls) ? s.urls.length > 0 : !!s.urls))
+      const res = await api.adminCallsTest(servers.length ? servers : undefined)
+      setIceResults(res.results)
+      setIceMsg(res.message)
+      if (res.ok) toast.success(res.message)
+      else toast.error(res.message)
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setIceBusy(false)
+    }
+  }
+
+  const setIceRow = (i: number, patch: Partial<IceServerForm>) =>
+    setIce(ice.map((row, idx) => (idx === i ? { ...row, ...patch } : row)))
+
   return (
-    <div className="max-w-xl">
-      <h3 className="pb-1 text-[15px] font-extrabold text-cink">Calls &amp; Conference configuration</h3>
-      <p className="pb-4 text-[12px] text-cmut">
-        Conference calls use an encrypted peer-to-peer mesh. The participant limit is enforced by the
-        call server — when the limit is reached, additional invitees are refused with a “conference is
-        full” message.
+    <div className="mx-auto max-w-2xl">
+      <h3 className="pb-1 text-[15px] font-extrabold text-cink">APIs &amp; connections</h3>
+      <p className="pb-4 text-[12px] leading-5 text-cmut">
+        Every external service CALL talks to — sign-in, OTP delivery, email and calling. Configure,
+        save and test each connection right from here before your users ever hit it.
       </p>
-      <label className="block">
-        <span className="text-[12px] font-semibold text-cmut">Maximum conference participants (2–12, default 5)</span>
-        <input
-          type="number"
-          min={2}
-          max={12}
-          className="mt-1 h-11 w-full rounded-[12px] bg-[#F0F3FA] px-3 text-[14px] outline-none"
-          value={maxParticipants}
-          onChange={(e) => setMaxParticipants(Number(e.target.value))}
+
+      {/* ============ 1. Google Sign-In ============ */}
+      <div className="rounded-[16px] border border-cline p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Globe size={16} className="flex-none text-cbrand" />
+          <h4 className="flex-1 text-[13.5px] font-extrabold text-cink">Google Sign-In</h4>
+          <StatusPill ok={googleConfigured} label={googleConfigured ? 'Configured' : 'Not configured'} />
+        </div>
+        <p className="pb-3 pt-1 text-[11.5px] text-cmut">
+          Powers the “Continue with Google” button on the login screen and the native Google account
+          picker inside the Android / iOS app.
+        </p>
+
+        <div className="mb-3 rounded-[12px] bg-cbg p-3 text-[11.5px] leading-5 text-cmut">
+          <p className="font-semibold text-cink">No Client Secret or callback URL is needed.</p>
+          <p className="pt-1">
+            CALL uses Google Identity Services (ID-token flow) — only the public Web Client ID is
+            required. To create it:
+          </p>
+          <ol className="mt-1.5 list-decimal space-y-1 pl-4">
+            <li>Google Cloud Console → APIs &amp; Services → Credentials → <b>Create OAuth Client ID</b> (type: <b>Web application</b>).</li>
+            <li>
+              Add <b>Authorized JavaScript origins</b>:
+              <span className="ml-1 break-all rounded bg-white px-1.5 py-0.5 font-mono text-[10.5px] text-cink">{googleOrigin}</span>
+              {' '}and <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10.5px] text-cink">https://callapp.in</span>
+            </li>
+            <li>Copy the Client ID (ends with <code className="rounded bg-white px-1 py-0.5 font-mono text-[10.5px]">.apps.googleusercontent.com</code>) and paste it below.</li>
+          </ol>
+          <p className="pt-1.5">The same Web Client ID is used by the website AND the mobile apps — no separate setup.</p>
+        </div>
+
+        <AuthField
+          label="Google Web Client ID"
+          value={googleId}
+          onChange={setGoogleId}
+          placeholder="xxxxxxxx.apps.googleusercontent.com"
         />
-      </label>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {[3, 5, 8, 10].map((n) => (
+        <div className="mt-3 flex flex-wrap items-center gap-2.5">
           <button
-            key={n}
-            className={`rounded-full px-4 py-2 text-[12.5px] font-bold transition ${
-              maxParticipants === n ? 'bg-cbrand text-white' : 'bg-csoft text-cmut hover:bg-[#e2e9fb]'
-            }`}
-            onClick={() => setMaxParticipants(n)}
+            className="h-11 rounded-[14px] bg-brand-grad px-6 text-[13.5px] font-bold text-white disabled:opacity-50"
+            disabled={savingGoogle}
+            onClick={() => void saveGoogle()}
           >
-            {n}
+            {savingGoogle ? <Loader2 className="mx-auto animate-spin" size={17} /> : 'Save'}
           </button>
-        ))}
+          <button
+            className="flex h-11 items-center justify-center gap-2 rounded-[14px] border border-cline bg-white px-5 text-[13.5px] font-bold text-cink shadow-sm disabled:opacity-50"
+            disabled={testingGoogle}
+            onClick={() => void runGoogleTest()}
+          >
+            {testingGoogle ? <Loader2 className="animate-spin" size={16} /> : <ShieldCheck size={15} className="text-cbrand" />}
+            Verify with Google
+          </button>
+        </div>
       </div>
-      <button
-        className="mt-4 h-12 rounded-[14px] bg-brand-grad px-8 text-[14px] font-bold text-white disabled:opacity-50"
-        disabled={saving}
-        onClick={() => void save()}
-      >
-        {saving ? <Loader2 className="mx-auto animate-spin" size={18} /> : 'Save conference settings'}
-      </button>
+
+      {/* ============ 2. OTP delivery (SMS / WhatsApp) ============ */}
+      <div className="mt-5 rounded-[16px] border border-cline p-4">
+        <div className="flex flex-wrap items-center gap-2 pb-1">
+          <Smartphone size={16} className="flex-none text-cbrand" />
+          <h4 className="text-[13.5px] font-extrabold text-cink">OTP delivery — SMS &amp; WhatsApp</h4>
+        </div>
+        <p className="pb-3 text-[11.5px] text-cmut">
+          How one-time codes are delivered to users&apos; phones. Secrets are stored server-side only
+          and never returned to the browser (masked values here are placeholders).
+        </p>
+
+        {/* live channels at a glance */}
+        <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-[12px] bg-cbg p-2.5 text-[11.5px] text-cmut">
+          <b>Live channels:</b>{' '}
+          <StatusPill ok={smsReady} label={`SMS (${otp.smsProvider})`} />
+          <StatusPill ok={whatsappReady} label="WhatsApp" />
+          {!smsReady && !whatsappReady && (
+            <span className="text-[#B7791F]">Sandbox mode — codes shown in-app until a provider is configured.</span>
+          )}
+        </div>
+
+        <div className="mb-3">
+          <span className="mb-1.5 block text-[12.5px] font-semibold text-[#4A5568]">SMS provider</span>
+          <div className="grid grid-cols-1 gap-1.5 rounded-[12px] bg-[#F0F3FA] p-1.5 sm:grid-cols-3">
+            {(['none', 'twilio', 'vonage'] as const).map((p) => (
+              <button
+                key={p}
+                className={`h-10 rounded-[10px] text-[12.5px] font-bold transition ${
+                  otp.smsProvider === p ? 'bg-white text-cink shadow-sm' : 'text-cmut hover:text-cink'
+                }`}
+                onClick={() => setO('smsProvider', p)}
+              >
+                {p === 'none' ? 'None (sandbox)' : p === 'twilio' ? 'Twilio' : 'Vonage'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {otp.smsProvider === 'twilio' && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <AuthField label="Twilio Account SID" value={otp.twilioAccountSid} onChange={(v) => setO('twilioAccountSid', v)} placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" />
+            <AuthField label="Twilio Auth Token" value={otp.twilioAuthToken} onChange={(v) => setO('twilioAuthToken', v)} placeholder="hidden" type="password" />
+            <AuthField label="Twilio From Number" value={otp.twilioFromNumber} onChange={(v) => setO('twilioFromNumber', v)} placeholder="+1XXXXXXXXXX" />
+            <div className="flex items-end">
+              <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${twilioReady ? 'bg-[#EDFAF3] text-[#067647]' : 'bg-cbg text-cmut'}`}>
+                {twilioReady ? 'Twilio ready' : 'Incomplete'}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {otp.smsProvider === 'vonage' && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <AuthField label="Vonage API Key" value={otp.vonageApiKey} onChange={(v) => setO('vonageApiKey', v)} placeholder="abcdef12" />
+            <AuthField label="Vonage API Secret" value={otp.vonageApiSecret} onChange={(v) => setO('vonageApiSecret', v)} placeholder="hidden" type="password" />
+            <AuthField label="Vonage From Name" value={otp.vonageFromNumber} onChange={(v) => setO('vonageFromNumber', v)} placeholder="CALL" />
+            <div className="flex items-end">
+              <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${vonageReady ? 'bg-[#EDFAF3] text-[#067647]' : 'bg-cbg text-cmut'}`}>
+                {vonageReady ? 'Vonage ready' : 'Incomplete'}
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-4 border-t border-cline pt-3">
+          <p className="text-[12.5px] font-semibold text-[#4A5568]">WhatsApp Cloud API (Meta Business)</p>
+          <p className="pb-2 pt-0.5 text-[11px] leading-5 text-cmut">
+            Used as the fallback when no SMS provider is configured (or pick WhatsApp-only in the
+            test below). Free for the first 1,000 conversations/month.
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <AuthField label="WhatsApp Access Token" value={otp.whatsappApiKey} onChange={(v) => setO('whatsappApiKey', v)} placeholder="EAAG…" type="password" />
+            <AuthField label="WhatsApp Phone Number ID" value={otp.whatsappPhoneNumberId} onChange={(v) => setO('whatsappPhoneNumberId', v)} placeholder="103xxxxxx" />
+            <AuthField label="WhatsApp From Number (display only)" value={otp.whatsappFromNumber} onChange={(v) => setO('whatsappFromNumber', v)} placeholder="+1XXXXXXXXXX" />
+            <div className="flex items-end">
+              <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${whatsappReady ? 'bg-[#EDFAF3] text-[#067647]' : 'bg-cbg text-cmut'}`}>
+                {whatsappReady ? 'WhatsApp ready' : 'Incomplete'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <button
+            className="h-11 rounded-[14px] bg-brand-grad px-6 text-[13.5px] font-bold text-white disabled:opacity-50"
+            disabled={savingOtp}
+            onClick={() => void saveOtp()}
+          >
+            {savingOtp ? <Loader2 className="mx-auto animate-spin" size={17} /> : 'Save settings'}
+          </button>
+          <button
+            className="flex h-11 items-center justify-center gap-2 rounded-[14px] border border-cline bg-white px-5 text-[13.5px] font-bold text-cink shadow-sm disabled:opacity-50"
+            disabled={connBusy || (!twilioReady && !vonageReady && !whatsappReady)}
+            onClick={() => void runConnectionTest()}
+          >
+            {connBusy ? <Loader2 className="animate-spin" size={16} /> : <ShieldCheck size={15} className="text-cbrand" />}
+            Test connection
+          </button>
+        </div>
+
+        {connResults && (
+          <div className="mt-3 rounded-[12px] bg-cbg p-3 text-[12px] leading-5 text-cmut">
+            <b>Connection test</b>
+            <div className="pt-1.5">
+              {(['twilio', 'vonage', 'whatsapp'] as const).map((p) =>
+                connResults[p] ? (
+                  <div key={p} className="flex items-start gap-2 py-0.5">
+                    {connResults[p].ok ? (
+                      <Check size={13} className="mt-0.5 flex-none text-[#067647]" />
+                    ) : (
+                      <Ban size={13} className="mt-0.5 flex-none text-cred" />
+                    )}
+                    <span>
+                      <b className="capitalize">{p}</b>:{' '}
+                      {connResults[p].ok
+                        ? 'credentials verified'
+                        : connResults[p].error || 'failed'}
+                    </span>
+                  </div>
+                ) : null
+              )}
+            </div>
+            <p className="pt-1">{connMsg}</p>
+          </div>
+        )}
+      </div>
+
+      {/* ============ 3. Send a test OTP ============ */}
+      <div className="mt-5 rounded-[16px] border border-cline p-4">
+        <div className="flex flex-wrap items-center gap-2 pb-1">
+          <Send size={15} className="flex-none text-cbrand" />
+          <h4 className="text-[13.5px] font-extrabold text-cink">Send a test OTP to a real phone</h4>
+        </div>
+        <p className="pb-3 text-[11.5px] text-cmut">
+          Deliver an actual one-time code to any number you control (e.g. your own) and confirm it
+          arrives. Uses the values in the form above — even unsaved ones.
+        </p>
+        <div className="flex flex-col gap-2.5 sm:flex-row">
+          <input
+            className="h-11 min-w-0 flex-1 rounded-[12px] bg-[#F0F3FA] px-4 text-[14px] font-medium outline-none placeholder:text-[#8a94a8]"
+            placeholder="+92332560178"
+            inputMode="tel"
+            value={testPhone}
+            onChange={(e) => setTestPhone(e.target.value)}
+          />
+          <button
+            className="flex h-11 flex-none items-center justify-center gap-2 rounded-[14px] bg-brand-grad px-5 text-[13.5px] font-bold text-white shadow-sm disabled:opacity-50"
+            disabled={sendingTest}
+            onClick={() => void sendTestOtp()}
+          >
+            {sendingTest ? <Loader2 className="animate-spin" size={16} /> : <Send size={15} />}
+            Send test OTP
+          </button>
+        </div>
+        <div className="mt-2.5 grid grid-cols-1 gap-1.5 rounded-[12px] bg-[#F0F3FA] p-1.5 sm:grid-cols-3">
+          {([
+            { key: 'auto' as const, label: 'Auto (best available)' },
+            { key: 'sms' as const, label: 'SMS only' },
+            { key: 'whatsapp' as const, label: 'WhatsApp only' },
+          ]).map((c) => (
+            <button
+              key={c.key}
+              className={`h-9 rounded-[10px] text-[12px] font-bold transition ${
+                testChannel === c.key ? 'bg-white text-cink shadow-sm' : 'text-cmut hover:text-cink'
+              }`}
+              onClick={() => setTestChannel(c.key)}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+        {testResult && (
+          <div
+            className={`mt-3 flex items-start gap-2 rounded-[12px] p-3 text-[12px] leading-5 ${
+              testResult.ok ? 'bg-[#EDFAF3] text-[#067647]' : 'bg-[#FEF0EF] text-cred'
+            }`}
+          >
+            {testResult.ok ? <Check size={14} className="mt-0.5 flex-none" /> : <Ban size={14} className="mt-0.5 flex-none" />}
+            <span>{testResult.message}</span>
+          </div>
+        )}
+      </div>
+
+      {/* ============ 4. Email (SMTP) ============ */}
+      <div className="mt-5">
+        <SmtpCard />
+      </div>
+
+      {/* ============ 5. Calling & connectivity ============ */}
+      <div className="mt-5 rounded-[16px] border border-cline p-4">
+        <div className="flex flex-wrap items-center gap-2 pb-1">
+          <Server size={16} className="flex-none text-cbrand" />
+          <h4 className="text-[13.5px] font-extrabold text-cink">Calling &amp; connectivity</h4>
+        </div>
+        <p className="pb-3 text-[11.5px] text-cmut">
+          Calls, live streams and voice rooms use encrypted peer-to-peer WebRTC. TURN servers relay
+          traffic when users are behind strict NAT / mobile carriers — configure your own here
+          (runtime, no rebuild needed), or leave empty for the free built-in defaults.
+        </p>
+
+        <label className="block">
+          <span className="text-[12px] font-semibold text-cmut">Maximum conference participants (2–12, default 5)</span>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <input
+              type="number"
+              min={2}
+              max={12}
+              className="h-11 w-full max-w-[110px] rounded-[12px] bg-[#F0F3FA] px-3 text-[14px] outline-none"
+              value={maxParticipants}
+              onChange={(e) => setMaxParticipants(Number(e.target.value))}
+            />
+            {[3, 5, 8, 10].map((n) => (
+              <button
+                key={n}
+                className={`rounded-full px-4 py-2 text-[12.5px] font-bold transition ${
+                  maxParticipants === n ? 'bg-cbrand text-white' : 'bg-csoft text-cmut hover:bg-[#e2e9fb]'
+                }`}
+                onClick={() => setMaxParticipants(n)}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+        </label>
+
+        <div className="mt-4 border-t border-cline pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="flex-1 text-[12.5px] font-semibold text-[#4A5568]">TURN / STUN servers</p>
+            <button
+              className="rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-cbrand shadow-sm ring-1 ring-cline"
+              onClick={() => setIce(ICE_FREE_DEFAULTS.map((s) => ({ ...s })))}
+            >
+              Use free defaults
+            </button>
+          </div>
+          <p className="pb-2 pt-0.5 text-[11px] text-cmut">
+            One URL per row (comma-separate multiple URLs for one server). Example:{' '}
+            <code className="rounded bg-white px-1 py-0.5 font-mono text-[10.5px]">turn:your-turn.com:3478</code>
+          </p>
+          <div className="space-y-2">
+            {ice.map((row, i) => (
+              <div key={i} className="flex flex-col gap-1.5 rounded-[12px] bg-[#F8FAFD] p-2 sm:flex-row sm:items-center">
+                <input
+                  className="h-10 min-w-0 flex-1 rounded-[10px] bg-white px-3 font-mono text-[12px] outline-none placeholder:text-[#8a94a8]"
+                  placeholder="turn:your-turn.com:3478"
+                  value={row.urls}
+                  onChange={(e) => setIceRow(i, { urls: e.target.value })}
+                  aria-label={`Server ${i + 1} URL`}
+                />
+                <div className="flex gap-1.5">
+                  <input
+                    className="h-10 w-full min-w-0 rounded-[10px] bg-white px-3 text-[12.5px] outline-none placeholder:text-[#8a94a8] sm:w-[110px]"
+                    placeholder="Username"
+                    value={row.username}
+                    onChange={(e) => setIceRow(i, { username: e.target.value })}
+                    aria-label={`Server ${i + 1} username`}
+                  />
+                  <input
+                    className="h-10 w-full min-w-0 rounded-[10px] bg-white px-3 text-[12.5px] outline-none placeholder:text-[#8a94a8] sm:w-[110px]"
+                    placeholder="Password"
+                    type="password"
+                    value={row.credential}
+                    onChange={(e) => setIceRow(i, { credential: e.target.value })}
+                    aria-label={`Server ${i + 1} credential`}
+                  />
+                  <button
+                    className="flex h-10 w-10 flex-none items-center justify-center rounded-[10px] bg-white text-cred shadow-sm ring-1 ring-cline"
+                    onClick={() => setIce(ice.length > 1 ? ice.filter((_, idx) => idx !== i) : [{ urls: '', username: '', credential: '' }])}
+                    aria-label="Remove server"
+                    title="Remove"
+                  >
+                    <Trash size={15} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <button
+            className="mt-2 rounded-full bg-csoft px-3.5 py-1.5 text-[11.5px] font-bold text-cbrand"
+            onClick={() => setIce([...ice, { urls: '', username: '', credential: '' }])}
+          >
+            + Add server
+          </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <button
+            className="h-11 rounded-[14px] bg-brand-grad px-6 text-[13.5px] font-bold text-white disabled:opacity-50"
+            disabled={savingCalls}
+            onClick={() => void saveCalls()}
+          >
+            {savingCalls ? <Loader2 className="mx-auto animate-spin" size={17} /> : 'Save calling settings'}
+          </button>
+          <button
+            className="flex h-11 items-center justify-center gap-2 rounded-[14px] border border-cline bg-white px-5 text-[13.5px] font-bold text-cink shadow-sm disabled:opacity-50"
+            disabled={iceBusy}
+            onClick={() => void runIceTest()}
+          >
+            {iceBusy ? <Loader2 className="animate-spin" size={16} /> : <PhoneCall size={15} className="text-cbrand" />}
+            Test servers
+          </button>
+        </div>
+
+        {iceResults && (
+          <div className="mt-3 rounded-[12px] bg-cbg p-3 text-[12px] leading-5 text-cmut">
+            <b>{iceMsg}</b>
+            <div className="pt-1.5">
+              {iceResults.map((r, idx) => (
+                <div key={idx} className="flex items-start gap-2 py-0.5">
+                  {r.ok ? (
+                    <Check size={13} className="mt-0.5 flex-none text-[#067647]" />
+                  ) : (
+                    <Ban size={13} className="mt-0.5 flex-none text-cred" />
+                  )}
+                  <span className="min-w-0 break-all">
+                    {r.url} {r.ok ? <b>· reachable ({r.latencyMs}ms)</b> : `· ${r.error}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -1864,7 +2560,7 @@ function AdsSection() {
     setLoading(false)
   }
   useEffect(() => {
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
   }, [])
 
   // Direct actions that don't need a prompt (approve / activate / pause / complete).
@@ -1999,7 +2695,7 @@ function AdsSection() {
     } catch {}
   }
   useEffect(() => {
-    if (tab === 'settings') queueMicrotask(() => void loadAdsCfg())
+    if (tab === 'settings') Promise.resolve().then(() => void loadAdsCfg())
   }, [tab])
   const saveAdsCfg = async () => {
     if (!adsCfg) return
@@ -2031,8 +2727,8 @@ function AdsSection() {
   if (loading) return <Loader2 className="mx-auto animate-spin text-cbrand" size={22} />
   return (
     <div>
-      <div className="flex items-center gap-2 pb-3">
-        <div className="flex gap-1.5">
+      <div className="flex flex-wrap items-center gap-2 pb-3">
+        <div className="flex flex-wrap gap-1.5">
           <button className={`h-9 rounded-full px-4 text-[12px] font-bold ${tab === 'campaigns' ? 'bg-cink text-white' : 'bg-csoft text-cmut'}`} onClick={() => setTab('campaigns')}>
             Campaigns
           </button>
@@ -2323,7 +3019,7 @@ function BroadcastSection() {
     setWelcomeLoading(false)
   }
   useEffect(() => {
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
   }, [])
 
   const send = async () => {
@@ -2538,7 +3234,7 @@ function TeamSection() {
     setLoading(false)
   }
   useEffect(() => {
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
   }, [])
 
   const create = async () => {
@@ -2761,16 +3457,13 @@ const OTP_CONFIG_DEFAULT: OtpConfigForm = {
 
 function AuthSection() {
   const [policy, setPolicy] = useState<AuthPolicyForm | null>(null)
-  const [otp, setOtp] = useState<OtpConfigForm | null>(null)
   const [savingPolicy, setSavingPolicy] = useState(false)
-  const [savingOtp, setSavingOtp] = useState(false)
 
   useEffect(() => {
     void (async () => {
       try {
         const res = await api.adminSettings()
         const a = (res.settings.auth ?? {}) as Partial<AuthPolicyForm>
-        const o = (res.settings.otp ?? {}) as Partial<OtpConfigForm>
         setPolicy({
           requirePhoneVerification: a.requirePhoneVerification ?? true,
           requireEmailVerification: a.requireEmailVerification ?? true,
@@ -2778,31 +3471,16 @@ function AuthSection() {
           allowPhoneOnlyRegistration: a.allowPhoneOnlyRegistration ?? true,
           googleClientId: a.googleClientId ?? '',
         })
-        setOtp({
-          smsProvider: (o.smsProvider as 'none' | 'twilio' | 'vonage') || 'none',
-          twilioAccountSid: o.twilioAccountSid ?? '',
-          twilioAuthToken: o.twilioAuthToken ?? '',
-          twilioFromNumber: o.twilioFromNumber ?? '',
-          vonageApiKey: o.vonageApiKey ?? '',
-          vonageApiSecret: o.vonageApiSecret ?? '',
-          vonageFromNumber: o.vonageFromNumber ?? '',
-          whatsappApiKey: o.whatsappApiKey ?? '',
-          whatsappPhoneNumberId: o.whatsappPhoneNumberId ?? '',
-          whatsappFromNumber: o.whatsappFromNumber ?? '',
-        })
       } catch {
         setPolicy(AUTH_POLICY_DEFAULT)
-        setOtp(OTP_CONFIG_DEFAULT)
       }
     })()
   }, [])
 
-  if (!policy || !otp) return <Loader2 className="mx-auto animate-spin text-cbrand" size={22} />
+  if (!policy) return <Loader2 className="mx-auto animate-spin text-cbrand" size={22} />
 
   const setP = <K extends keyof AuthPolicyForm>(k: K, v: AuthPolicyForm[K]) =>
     setPolicy({ ...policy, [k]: v })
-  const setO = <K extends keyof OtpConfigForm>(k: K, v: OtpConfigForm[K]) =>
-    setOtp({ ...otp, [k]: v })
 
   const savePolicy = async () => {
     setSavingPolicy(true)
@@ -2816,31 +3494,12 @@ function AuthSection() {
     }
   }
 
-  const saveOtp = async () => {
-    setSavingOtp(true)
-    try {
-      await api.adminSaveSettings('otp', otp)
-      toast.success('OTP delivery settings saved')
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setSavingOtp(false)
-    }
-  }
-
-  // Whether each provider looks fully configured (so the admin can see at a glance).
-  const twilioReady = !!(otp.twilioAccountSid && otp.twilioAuthToken && otp.twilioFromNumber)
-  const vonageReady = !!(otp.vonageApiKey && otp.vonageApiSecret && otp.vonageFromNumber)
-  const whatsappReady = !!(otp.whatsappApiKey && otp.whatsappPhoneNumberId)
-  const smsReady = otp.smsProvider === 'twilio' ? twilioReady : otp.smsProvider === 'vonage' ? vonageReady : false
-
   return (
     <div className="max-w-2xl">
-      <h3 className="text-[15px] font-extrabold text-cink">Authentication &amp; Verification</h3>
+      <h3 className="text-[15px] font-extrabold text-cink">Authentication &amp; verification</h3>
       <p className="pb-4 pt-1 text-[12px] leading-5 text-cmut">
-        Control what the sign-up form requires, and how one-time codes are delivered. CALL never fakes
-        SMS — when no SMS provider is configured, codes are surfaced in the app in <b>sandbox mode</b>
-        with a clear banner so the flow still works.
+        Control what the sign-up form requires. Google Sign-In, SMS/WhatsApp OTP providers and all
+        connection tests live in <b>APIs &amp; connections</b>.
       </p>
 
       {/* ---- Verification policy ---- */}
@@ -2876,17 +3535,6 @@ function AuthSection() {
             onChange={(v) => setP('allowEmailOnlyRegistration', v)}
           />
         </div>
-        <div className="mt-3">
-          <AuthField
-            label="Google OAuth Client ID (optional)"
-            value={policy.googleClientId}
-            onChange={(v) => setP('googleClientId', v)}
-            placeholder="xxxxxxxx.apps.googleusercontent.com"
-          />
-          <p className="pt-1 text-[11px] text-cmut">
-            Configure Google Identity Services to enable “Continue with Google” on the login screen.
-          </p>
-        </div>
         <button
           className="mt-3 h-11 rounded-[14px] bg-brand-grad px-6 text-[13.5px] font-bold text-white disabled:opacity-50"
           disabled={savingPolicy}
@@ -2896,110 +3544,13 @@ function AuthSection() {
         </button>
       </div>
 
-      {/* ---- Status banner: which delivery channels are live ---- */}
-      <div className="mt-4 flex flex-wrap items-center gap-2 rounded-[14px] bg-cbg p-3 text-[12px] text-cmut">
-        <Smartphone size={15} className="flex-none text-cbrand" />
-        <span className="flex-1">
-          <b>Live channels:</b>{' '}
-          <StatusPill ok={smsReady} label={`SMS (${otp.smsProvider})`} />
-          <StatusPill ok={whatsappReady} label="WhatsApp" />
-          <StatusPill ok={false} label="Email (SMTP — see Email/SMTP tab)" />
-          {!smsReady && !whatsappReady && (
-            <span className="ml-1 text-[#B7791F]">
-              Phone OTP will run in sandbox mode (codes shown in-app) until you configure an SMS provider.
-            </span>
-          )}
+      {/* ---- pointer to the integrations tab ---- */}
+      <div className="mt-4 flex items-start gap-2.5 rounded-2xl bg-cbg p-4 text-[12px] leading-5 text-cmut">
+        <KeyRound size={15} className="mt-0.5 flex-none text-cbrand" />
+        <span>
+          <b>Looking for “Continue with Google”, SMS / WhatsApp OTP settings, or the test tools?</b>{' '}
+          They are all in <b>APIs &amp; connections</b> (Platform group, in the side menu).
         </span>
-      </div>
-
-      {/* ---- OTP delivery config ---- */}
-      <div className="mt-4 rounded-[16px] border border-cline p-4">
-        <h4 className="text-[13.5px] font-extrabold text-cink">OTP delivery (phone codes)</h4>
-        <p className="pb-3 pt-1 text-[11.5px] text-cmut">
-          Choose an SMS provider, or fall back to WhatsApp. Secrets are stored server-side only and
-          never returned to the browser (the masked values you see here are placeholders).
-        </p>
-
-        <div className="mb-3">
-          <span className="mb-1.5 block text-[12.5px] font-semibold text-[#4A5568]">SMS provider</span>
-          <div className="grid grid-cols-3 gap-1.5 rounded-[12px] bg-[#F0F3FA] p-1.5">
-            {(['none', 'twilio', 'vonage'] as const).map((p) => (
-              <button
-                key={p}
-                className={`h-10 rounded-[10px] text-[12.5px] font-bold transition ${
-                  otp.smsProvider === p ? 'bg-white text-cink shadow-sm' : 'text-cmut hover:text-cink'
-                }`}
-                onClick={() => setO('smsProvider', p)}
-              >
-                {p === 'none' ? 'None (sandbox)' : p === 'twilio' ? 'Twilio' : 'Vonage'}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {otp.smsProvider === 'twilio' && (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <AuthField label="Twilio Account SID" value={otp.twilioAccountSid} onChange={(v) => setO('twilioAccountSid', v)} placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" />
-            <AuthField label="Twilio Auth Token" value={otp.twilioAuthToken} onChange={(v) => setO('twilioAuthToken', v)} placeholder="hidden" type="password" />
-            <AuthField label="Twilio From Number" value={otp.twilioFromNumber} onChange={(v) => setO('twilioFromNumber', v)} placeholder="+1XXXXXXXXXX" />
-            <div className="flex items-end">
-              <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${twilioReady ? 'bg-[#EDFAF3] text-[#067647]' : 'bg-cbg text-cmut'}`}>
-                {twilioReady ? 'Twilio ready' : 'Incomplete'}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {otp.smsProvider === 'vonage' && (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <AuthField label="Vonage API Key" value={otp.vonageApiKey} onChange={(v) => setO('vonageApiKey', v)} placeholder="abcdef12" />
-            <AuthField label="Vonage API Secret" value={otp.vonageApiSecret} onChange={(v) => setO('vonageApiSecret', v)} placeholder="hidden" type="password" />
-            <AuthField label="Vonage From Name" value={otp.vonageFromNumber} onChange={(v) => setO('vonageFromNumber', v)} placeholder="CALL" />
-            <div className="flex items-end">
-              <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${vonageReady ? 'bg-[#EDFAF3] text-[#067647]' : 'bg-cbg text-cmut'}`}>
-                {vonageReady ? 'Vonage ready' : 'Incomplete'}
-              </span>
-            </div>
-          </div>
-        )}
-
-        <div className="mt-4 border-t border-cline pt-3">
-          <p className="text-[12.5px] font-semibold text-[#4A5568]">WhatsApp Cloud API (Meta Business)</p>
-          <p className="pb-2 pt-0.5 text-[11px] leading-5 text-cmut">
-            Falls back to WhatsApp when no SMS provider is configured. Free for the first 1,000
-            conversations/month; requires Meta Business verification (not auto-configured).
-          </p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <AuthField label="WhatsApp Access Token" value={otp.whatsappApiKey} onChange={(v) => setO('whatsappApiKey', v)} placeholder="EAAG…" type="password" />
-            <AuthField label="WhatsApp Phone Number ID" value={otp.whatsappPhoneNumberId} onChange={(v) => setO('whatsappPhoneNumberId', v)} placeholder="103xxxxxx" />
-            <AuthField label="WhatsApp From Number (display only)" value={otp.whatsappFromNumber} onChange={(v) => setO('whatsappFromNumber', v)} placeholder="+1XXXXXXXXXX" />
-            <div className="flex items-end">
-              <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${whatsappReady ? 'bg-[#EDFAF3] text-[#067647]' : 'bg-cbg text-cmut'}`}>
-                {whatsappReady ? 'WhatsApp ready' : 'Incomplete'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <button
-          className="mt-4 h-11 rounded-[14px] bg-brand-grad px-6 text-[13.5px] font-bold text-white disabled:opacity-50"
-          disabled={savingOtp}
-          onClick={() => void saveOtp()}
-        >
-          {savingOtp ? <Loader2 className="mx-auto animate-spin" size={17} /> : 'Save OTP delivery settings'}
-        </button>
-      </div>
-
-      {/* ---- Honest SMS limitation notice ---- */}
-      <div className="mt-4 flex items-start gap-2 rounded-2xl bg-[#FFF8EB] p-4 text-[12px] leading-5 text-[#7A5B16]">
-        <MessageSquare size={15} className="mt-0.5 flex-none text-[#B45309]" />
-        <div>
-          <b>Why does sandbox mode exist?</b> A genuinely free, production-grade SMS OTP service does
-          not exist — Twilio, Vonage and MessageBird are all paid, and carrier email-to-SMS gateways
-          are unreliable and blocked by most carriers. CALL surfaces this honestly: when no provider
-          is configured, codes appear in-app (development/preview only) with a yellow banner so
-          testers can complete the flow. Configure an SMS provider here before going live.
-        </div>
       </div>
     </div>
   )
@@ -3085,7 +3636,7 @@ interface SmtpForm {
 const SMTP_EMPTY: SmtpForm = { host: '', port: 587, secure: false, user: '', pass: '', from: '' }
 const SMTP_GMAIL: SmtpForm = { host: 'smtp.gmail.com', port: 465, secure: true, user: '', pass: '', from: '' }
 
-function SmtpSection() {
+function SmtpCard() {
   const [form, setForm] = useState<SmtpForm | null>(null)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -3093,7 +3644,7 @@ function SmtpSection() {
   const [configured, setConfigured] = useState(false)
 
   useEffect(() => {
-    queueMicrotask(async () => {
+    void Promise.resolve().then(async () => {
       try {
         const res = await api.adminSettings()
         const s = (res.settings.smtp ?? {}) as Partial<SmtpForm>
@@ -3145,9 +3696,10 @@ function SmtpSection() {
   }
 
   return (
-    <div className="max-w-xl">
+    <div className="rounded-[16px] border border-cline p-4">
       <div className="flex flex-wrap items-center gap-2 pb-1">
-        <h3 className="text-[15px] font-extrabold text-cink">Email delivery (SMTP)</h3>
+        <Mail size={16} className="flex-none text-cbrand" />
+        <h4 className="flex-1 text-[13.5px] font-extrabold text-cink">Email delivery (SMTP)</h4>
         <span
           className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
             configured ? 'bg-[#EDFAF3] text-[#067647]' : 'bg-cbg text-cmut'
@@ -3156,9 +3708,8 @@ function SmtpSection() {
           {configured ? 'Connected' : 'Not configured'}
         </span>
       </div>
-      <p className="pb-4 text-[12px] leading-5 text-cmut">
-        Used for email verification codes and OTP-based password reset emails. Credentials are stored
-        server-side only.
+      <p className="pb-4 text-[11.5px] leading-5 text-cmut">
+        Used for email verification codes and password resets. Credentials are stored server-side only.
       </p>
 
       <div className="mb-4 flex flex-wrap items-center gap-2 rounded-[14px] bg-cbg p-3 text-[12px] leading-5 text-cmut">
@@ -3302,7 +3853,7 @@ function PushSection() {
   const [sending, setSending] = useState(false)
 
   useEffect(() => {
-    queueMicrotask(async () => {
+    Promise.resolve().then(async () => {
       try {
         const res = await api.adminSettings()
         const f = (res.settings.firebase ?? {}) as Partial<FirebaseConfigForm>

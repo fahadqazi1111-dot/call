@@ -10,8 +10,15 @@ export function useMediaQuery(query: string): boolean {
     const mql = window.matchMedia(query)
     const onChange = () => setMatches(mql.matches)
     onChange()
-    mql.addEventListener('change', onChange)
-    return () => mql.removeEventListener('change', onChange)
+    // Modern browsers. Old Android WebViews (< Chrome 88) only have the
+    // deprecated addListener/removeListener API — without this fallback the
+    // whole app would crash on mount there.
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', onChange)
+      return () => mql.removeEventListener('change', onChange)
+    }
+    mql.addListener(onChange)
+    return () => mql.removeListener(onChange)
   }, [query])
 
   return matches

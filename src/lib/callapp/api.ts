@@ -773,6 +773,37 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ config, to }),
     }),
+  /** Admin OTP tools: connection checks + send a real test OTP to a phone number. */
+  adminOtpTest: (body: {
+    mode: 'connect' | 'deliver'
+    phone?: string
+    channel?: 'auto' | 'sms' | 'whatsapp'
+    config?: Record<string, unknown>
+  }) =>
+    request<{
+      mode?: string
+      ok: boolean
+      sandbox?: boolean
+      channel?: string
+      phone?: string
+      error?: string
+      message?: string
+      results?: Record<string, { ok: boolean; error?: string }>
+    }>('/api/admin/otp/test', { method: 'POST', body: JSON.stringify(body) }),
+  /** Verify a Google Sign-In Client ID (live probe against Google). */
+  adminGoogleTest: (clientId?: string) =>
+    request<{ ok: boolean; configured: boolean; message: string; origins?: string[] }>(
+      '/api/admin/google/test',
+      { method: 'POST', body: JSON.stringify({ clientId }) }
+    ),
+  /** TCP-reachability test for TURN/STUN servers (stored or given ones). */
+  adminCallsTest: (servers?: Array<{ urls?: string | string[]; username?: string; credential?: string }>) =>
+    request<{
+      ok: boolean
+      tested: number
+      message: string
+      results: Array<{ url: string; host: string; port: number; ok: boolean; latencyMs?: number; error?: string }>
+    }>('/api/admin/calls/test', { method: 'POST', body: JSON.stringify({ servers }) }),
   adminUsers: (q?: string) =>
     request<{
       users: Array<{

@@ -51,8 +51,8 @@ export function AdsScreen({ onClose }: { onClose: () => void }) {
   }
 
   useEffect(() => {
-    queueMicrotask(() => void load())
-    queueMicrotask(() => void loadAnalytics())
+    Promise.resolve().then(() => void load())
+    Promise.resolve().then(() => void loadAnalytics())
     // reports update automatically as ad activity occurs
     const t = window.setInterval(() => void loadAnalytics(), 20_000)
     return () => window.clearInterval(t)

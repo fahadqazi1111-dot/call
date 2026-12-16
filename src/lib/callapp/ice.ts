@@ -18,23 +18,50 @@
  * ICE servers used by every RTCPeerConnection.
  *
  * ORDER OF PREFERENCE:
- *   1. process.env.NEXT_PUBLIC_CALL_ICE_SERVERS (explicit override — for
+ *   1. Admin-configured servers (Admin panel → APIs & connections → Calling,
+ *      stored in settings key `calls`, fetched once per app load via
+ *      /api/config) — runtime changeable, no rebuild needed.
+ *   2. process.env.NEXT_PUBLIC_CALL_ICE_SERVERS (build-time override — for
  *      production scale, plug in your own dedicated TURN relay)
- *   2. Built-in FREE public STUN + TURN servers that work out of the box:
+ *   3. Built-in FREE public STUN + TURN servers that work out of the box:
  *        - Google public STUN (fast, free, but STUN-only = same-network only)
  *        - OpenRelay public TURN (free, no signup required, crosses NAT)
  *
  * The OpenRelay TURN servers (openrelay.metered.ca) are a free public service
  * provided by Metered. They require NO signup, NO API key, and work on any
- * port (80, 443, TCP, UDP). This means calls work cross-network out of the box
- * — mobile 4G/5G users can call each other without any extra configuration.
+ * port (80, 443, TCP, UDP). This means calls work cross-network out of the
+ * box — mobile 4G/5G users can call each other without any extra configuration.
  *
- * For production at scale, set your own TURN in .env to avoid rate limits:
+ * For production at scale, set your own TURN in the admin panel or .env to
+ * avoid rate limits:
  *   NEXT_PUBLIC_CALL_ICE_SERVERS='[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:your-turn.com:3478","username":"u","credential":"c"}]'
- *
- * NOTE: NEXT_PUBLIC_* values are baked into the client bundle at build time.
  */
 let cachedIceServers: RTCIceServer[] | null = null
+
+/** One-time refresh of admin-configured ICE servers (client only).
+ *  Runs on module import; a call started before the response arrives simply
+ *  uses the build-time defaults — never worse than before. */
+if (typeof window !== 'undefined' && typeof fetch === 'function') {
+  const refresh = () => {
+    fetch('/api/config', { headers: { accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg: { iceServers?: RTCIceServer[] | null } | null) => {
+        const servers = cfg?.iceServers
+        if (Array.isArray(servers) && servers.length) {
+          const valid = servers.filter(
+            (s) => s && (Array.isArray(s.urls) ? s.urls.length > 0 : typeof s.urls === 'string' && !!s.urls)
+          )
+          if (valid.length) cachedIceServers = valid
+        }
+      })
+      .catch(() => {})
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', refresh, { once: true })
+  } else {
+    refresh()
+  }
+}
 
 export function getIceServers(): RTCIceServer[] {
   if (cachedIceServers) return cachedIceServers

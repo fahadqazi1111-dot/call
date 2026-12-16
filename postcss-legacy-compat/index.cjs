@@ -509,6 +509,200 @@ function legacyCompat() {
         }
         root.append(sup);
       }
+      // ---------- pass 6: inset shorthands -> physical longhands ----------
+      // `inset` / `inset-inline` / `inset-block` (and -start/-end logical
+      // props) need Chrome/WebView 87+. Every live / voice-room screen is a
+      // `fixed inset-0` / `absolute inset-0` shell — on older WebViews the
+      // declaration is DROPPED, the fullscreen overlay loses all four edges
+      // and collapses to a shrink-to-fit box (the "transparent / strangely
+      // rendered / nothing visible" bug on Android 7-9 WebViews).
+      // Physical longhands have identical semantics (app is LTR) and work
+      // everywhere, so this is a FULL replacement, not a twin rule.
+      // Idempotent: after rewriting, no inset-* prop remains to match again.
+      const splitTopLevel = (value) => {
+        const parts = [];
+        let depth = 0;
+        let cur = "";
+        for (const ch of value) {
+          if (ch === "(") depth++;
+          else if (ch === ")") depth--;
+          if (/\s/.test(ch) && depth === 0) {
+            if (cur) parts.push(cur);
+            cur = "";
+          } else {
+            cur += ch;
+          }
+        }
+        if (cur) parts.push(cur);
+        return parts;
+      };
+      const expandInset = (prop, value) => {
+        const v = value.trim();
+        if (prop === "inset") {
+          const p = splitTopLevel(v);
+          let t, r, b, l;
+          if (p.length === 1) [t, r, b, l] = [p[0], p[0], p[0], p[0]];
+          else if (p.length === 2) [t, r, b, l] = [p[0], p[1], p[0], p[1]];
+          else if (p.length === 3) [t, r, b, l] = [p[0], p[1], p[2], p[1]];
+          else if (p.length === 4) [t, r, b, l] = p;
+          else return null;
+          return [["top", t], ["right", r], ["bottom", b], ["left", l]];
+        }
+        if (prop === "inset-inline") {
+          const p = splitTopLevel(v);
+          if (p.length === 1) return [["left", p[0]], ["right", p[0]]];
+          if (p.length === 2) return [["left", p[0]], ["right", p[1]]];
+          return null;
+        }
+        if (prop === "inset-block") {
+          const p = splitTopLevel(v);
+          if (p.length === 1) return [["top", p[0]], ["bottom", p[0]]];
+          if (p.length === 2) return [["top", p[0]], ["bottom", p[1]]];
+          return null;
+        }
+        if (prop === "inset-inline-start") return [["left", v]];
+        if (prop === "inset-inline-end") return [["right", v]];
+        if (prop === "inset-block-start") return [["top", v]];
+        if (prop === "inset-block-end") return [["bottom", v]];
+        return null;
+      };
+      root.walkDecls((decl) => {
+        const map = expandInset(decl.prop, decl.value);
+        if (!map) return;
+        const parent = decl.parent;
+        if (!parent) return;
+        for (const [p, v] of map) {
+          parent.insertBefore(decl, postcss.decl({ prop: p, value: v, important: decl.important }));
+        }
+        decl.remove();
+      });
+
+      // ---------- pass 7: max()/min() containing env() -> literal twins ----------
+      // `padding: max(env(safe-area-inset-top), 12px)` needs BOTH env()
+      // (Chrome 69+) and max()/min() (Chrome 79+). On older WebViews the whole
+      // declaration is dropped (notch/safe-area padding vanishes, headers hug
+      // the status bar). We resolve each max()/min() expression that contains
+      // env() to its literal non-env argument and emit the result as a twin
+      // declaration placed right BEFORE the modern one — old browsers take
+      // the twin by source order, modern browsers override it with the
+      // env-aware value. Idempotent: the twin contains no max()/env(), so
+      // it never matches again; the dedupe check guards re-runs.
+      const resolveMaxMin = (value) => {
+        if (!/\b(max|min)\(/.test(value) || !/\benv\(/.test(value)) return null;
+        let changed = false;
+        let out = "";
+        let i = 0;
+        while (i < value.length) {
+          const rest = value.slice(i);
+          const m = rest.match(/^(.*?)(\b(?:max|min)\()/);
+          if (!m) {
+            out += rest;
+            break;
+          }
+          out += m[1];
+          const openAt = i + m[1].length;
+          // find the matching close paren of this max()/min(
+          let depth = 1;
+          let j = openAt + m[2].length;
+          while (j < value.length && depth > 0) {
+            if (value[j] === "(") depth++;
+            else if (value[j] === ")") depth--;
+            j++;
+          }
+          if (depth !== 0) {
+            // unbalanced — leave the rest untouched
+            out += value.slice(openAt);
+            break;
+          }
+          const inner = value.slice(openAt + m[2].length, j - 1);
+          if (!/\benv\(/.test(inner)) {
+            // no env() here — keep the expression as-is
+            out += value.slice(openAt, j);
+          } else {
+            const fn = m[2] === "max(" ? "max" : "min";
+            const args = [];
+            let d2 = 0;
+            let cur = "";
+            for (const ch of inner) {
+              if (ch === "(") d2++;
+              else if (ch === ")") d2--;
+              if (ch === "," && d2 === 0) {
+                args.push(cur);
+                cur = "";
+              } else {
+                cur += ch;
+              }
+            }
+            if (cur) args.push(cur);
+            const plain = args.map((a) => a.trim()).filter((a) => a && !/\benv\(/.test(a));
+            if (!plain.length) {
+              out += value.slice(openAt, j);
+            } else {
+              // choose the numerically largest/smallest plain length arg
+              // when they are all simple lengths, else the first plain arg.
+              const len = (a) => {
+                const mm = a.match(/^([+-]?\d*\.?\d+)(px|rem|em|vw|vh|%)$/);
+                return mm ? [parseFloat(mm[1]), mm[2]] : null;
+              };
+              let pick = plain[0];
+              const lens = plain.map(len);
+              if (lens.every(Boolean)) {
+                const sameUnit = lens.every((x) => x[1] === lens[0][1]);
+                if (sameUnit) {
+                  const vals = plain.map((a, idx) => lens[idx][0]);
+                  const best = fn === "max" ? Math.max(...vals) : Math.min(...vals);
+                  pick = plain[vals.indexOf(best)];
+                }
+              }
+              out += pick;
+              changed = true;
+            }
+          }
+          i = j;
+        }
+        return changed ? out : null;
+      };
+      root.walkDecls((decl) => {
+        if (!/\b(max|min)\(/.test(decl.value) || !/\benv\(/.test(decl.value)) return;
+        if (inKeyframes(decl)) return;
+        const fallback = resolveMaxMin(decl.value);
+        if (!fallback) return;
+        const parent = decl.parent;
+        if (!parent) return;
+
+        // IMPORTANT: the twin must live in a SEPARATE RULE placed right
+        // before the original rule. Next.js minifies with cssnano, whose
+        // discard-overridden step deletes "redundant" declarations that are
+        // overridden later IN THE SAME RULE — a same-rule twin like
+        // `padding-top:7px;padding-top:max(env(...),7px)` would be stripped.
+        // A preceding twin rule keeps the cascade (the modern rule still wins
+        // on modern browsers) and survives minification.
+        if (parent.type === "rule") {
+          const container = parent.parent;
+          if (!container) return;
+          const twinDecl = postcss.decl({ prop: decl.prop, value: fallback, important: decl.important });
+          // reuse an existing twin rule we created earlier for this selector
+          const prev = parent.prev();
+          if (
+            prev &&
+            prev.type === "rule" &&
+            prev.selector === parent.selector &&
+            prev._callEnvTwin &&
+            prev.some((n) => n.type === "decl" && n.prop === decl.prop && n.value === fallback)
+          ) {
+            return;
+          }
+          const twin = postcss.rule({ selector: parent.selector });
+          twin._callEnvTwin = true;
+          twin.append(twinDecl);
+          container.insertBefore(parent, twin);
+        } else {
+          // bare declaration (inside a nested at-rule) — plain sibling twin
+          const prev = decl.prev();
+          if (prev && prev.type === "decl" && prev.prop === decl.prop && prev.value === fallback) return;
+          parent.insertBefore(decl, postcss.decl({ prop: decl.prop, value: fallback, important: decl.important }));
+        }
+      });
     },
   };
 }

@@ -2,6 +2,13 @@
   "name": "nextjs_tailwind_shadcn_ts",
   "version": "0.2.1",
   "private": true,
+  "browserslist": [
+    "Chrome >= 60",
+    "Firefox >= 60",
+    "Safari >= 12",
+    "iOS >= 12",
+    "Edge >= 79"
+  ],
   "scripts": {
     "dev": "next dev -p 3000 2>&1 | tee dev.log",
     "build": "node scripts/check-env.js && prisma generate --schema prisma/schema.mysql.prisma && next build --webpack && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/ && node scripts/copy-production-runtime.js",

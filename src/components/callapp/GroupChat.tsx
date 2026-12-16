@@ -71,7 +71,7 @@ export function GroupsSection({ variant = 'mobile' }: { variant?: 'mobile' | 'de
 
   useEffect(() => {
     if (!me) return
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
     const t = window.setInterval(() => void load(), 20000)
     return () => window.clearInterval(t)
   }, [me, load])
@@ -499,6 +499,8 @@ export function GroupChatScreen({ group, desk, onClose }: { group: GroupItem; de
   const [loading, setLoading] = useState(true)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  /** attach "+" popup (photo / video) — lives INSIDE the input pill, WhatsApp style */
+  const [attachOpen, setAttachOpen] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
   const [composer, setComposer] = useState<{ file: File; kind: 'image' | 'video' } | null>(null)
   const [lightbox, setLightbox] = useState<string | null>(null)
@@ -506,7 +508,28 @@ export function GroupChatScreen({ group, desk, onClose }: { group: GroupItem; de
   const seenRef = useRef(new Set<string>())
   const photoInputRef = useRef<HTMLInputElement | null>(null)
   const videoInputRef = useRef<HTMLInputElement | null>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const attachWrapRef = useRef<HTMLDivElement>(null)
   const recorder = useRecorder()
+
+  /* close the attach popup when clicking outside */
+  useEffect(() => {
+    if (!attachOpen) return
+    const onDoc = (e: MouseEvent) => {
+      const el = attachWrapRef.current
+      if (el && !el.contains(e.target as Node)) setAttachOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [attachOpen])
+
+  /* textarea auto-grow — max ~6 lines, same as the 1:1 chat */
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`
+  }, [text])
 
   /* ---------- in-conversation sponsored ads (same engine as 1:1 chats) ---------- */
   const [adCfg, setAdCfg] = useState({ firstAfter: 10, interval: 20 })
@@ -799,24 +822,9 @@ export function GroupChatScreen({ group, desk, onClose }: { group: GroupItem; de
         </div>
       ) : (
         <div className="border-t border-cline bg-white px-3 pt-3 pb-[max(env(safe-area-inset-bottom),14px)]">
-          <div className="flex items-center gap-2">
-            {/* attachments: photo / video */}
-            <button
-              className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-csoft text-cbrand"
-              onClick={() => photoInputRef.current?.click()}
-              aria-label="Send photo"
-              title="Photo (crop before sending)"
-            >
-              <ImageIcon size={19} />
-            </button>
-            <button
-              className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-csoft text-cbrand"
-              onClick={() => videoInputRef.current?.click()}
-              aria-label="Send video"
-              title="Video (trim before sending)"
-            >
-              <Film size={19} />
-            </button>
+          {/* WhatsApp-style composer: attach (+) + auto-growing textarea live
+           * INSIDE the pill; only the send/mic button sits outside. */}
+          <div className="flex items-end gap-2">
             <input
               ref={photoInputRef}
               type="file"
@@ -839,13 +847,62 @@ export function GroupChatScreen({ group, desk, onClose }: { group: GroupItem; de
                 e.target.value = ''
               }}
             />
-            <div className="flex h-12 min-w-0 flex-1 items-center rounded-[24px] bg-[#F0F3FA] px-4">
-              <input
-                className="w-full min-w-0 bg-transparent text-[15px] text-cink outline-none placeholder:text-[#7A8499]"
+            <div className="flex min-h-12 min-w-0 flex-1 items-end rounded-[24px] bg-[#F0F3FA] pl-1 pr-1">
+              <div className="relative flex-none" ref={attachWrapRef}>
+                <button
+                  type="button"
+                  className="mb-[3px] flex h-11 w-11 items-center justify-center rounded-full text-cbrand transition hover:bg-[#e2e9fb]"
+                  onClick={() => setAttachOpen((s) => !s)}
+                  aria-label="Attach"
+                  aria-haspopup="menu"
+                  aria-expanded={attachOpen}
+                  title="Photo or video"
+                >
+                  <Plus size={22} className={`transition-transform duration-200 ${attachOpen ? 'rotate-45' : ''}`} />
+                </button>
+                {attachOpen && (
+                  <div
+                    role="menu"
+                    className="absolute bottom-[50px] left-0 z-30 w-[200px] overflow-hidden rounded-2xl border border-cline bg-white py-1 shadow-xl"
+                  >
+                    <button
+                      role="menuitem"
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13.5px] font-semibold text-cink transition hover:bg-cbg"
+                      onClick={() => {
+                        setAttachOpen(false)
+                        photoInputRef.current?.click()
+                      }}
+                    >
+                      <ImageIcon size={17} className="flex-none text-cbrand" />
+                      <span className="min-w-0 flex-1">Photo <span className="text-[11px] font-medium text-cmut">— crop</span></span>
+                    </button>
+                    <button
+                      role="menuitem"
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13.5px] font-semibold text-cink transition hover:bg-cbg"
+                      onClick={() => {
+                        setAttachOpen(false)
+                        videoInputRef.current?.click()
+                      }}
+                    >
+                      <Film size={17} className="flex-none text-cbrand" />
+                      <span className="min-w-0 flex-1">Video <span className="text-[11px] font-medium text-cmut">— trim</span></span>
+                    </button>
+                  </div>
+                )}
+              </div>
+              <textarea
+                ref={inputRef}
+                rows={1}
+                className="max-h-[132px] min-h-11 w-full flex-1 resize-none bg-transparent px-1.5 py-[11px] text-[15px] leading-[22px] text-cink outline-none placeholder:text-[#7A8499]"
                 placeholder={`Message ${meta.name}`}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && void sendText()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    void sendText()
+                  }
+                }}
                 aria-label="Group message"
               />
             </div>
@@ -1205,7 +1262,7 @@ function AddMembersSheet({
   useEffect(() => {
     const needle = q.trim()
     if (!needle) {
-      queueMicrotask(() => setSearchRes([]))
+      Promise.resolve().then(() => setSearchRes([]))
       return
     }
     const t = window.setTimeout(async () => {

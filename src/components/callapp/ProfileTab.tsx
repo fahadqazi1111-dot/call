@@ -297,7 +297,7 @@ export function ProfileTab({ variant = 'mobile' }: { variant?: 'mobile' | 'deskt
 
   // keep the money stats fresh
   useEffect(() => {
-    queueMicrotask(() => void loadWallet())
+    Promise.resolve().then(() => void loadWallet())
   }, [])
 
   // live availability check while typing (debounced)

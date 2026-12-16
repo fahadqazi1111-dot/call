@@ -124,3 +124,27 @@ export async function verifySmtpConnection(cfg: SmtpSettings): Promise<void> {
   const transport = makeTransport(cfg)
   await transport.verify()
 }
+
+/** Real test email used by the admin "Send test email" button. */
+export async function sendTestEmail(cfg: SmtpSettings, to: string): Promise<void> {
+  const transport = makeTransport(cfg)
+  const subject = 'CALL test email — SMTP is working'
+  await transport.sendMail({
+    from: `"CALL" <${cfg.from}>`,
+    to,
+    subject,
+    html: `<!doctype html><html><body style="margin:0;background:#eef1f8;padding:32px 16px;font-family:Arial,Helvetica,sans-serif">
+  <div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:20px;overflow:hidden;box-shadow:0 10px 40px rgba(14,23,38,.12)">
+    <div style="background:linear-gradient(135deg,#4a74ff,#2f5bea);padding:28px 32px;color:#fff">
+      <div style="font-size:24px;font-weight:800;letter-spacing:1px">CALL</div>
+      <div style="font-size:13px;opacity:.85;margin-top:2px">One World. One Call.</div>
+    </div>
+    <div style="padding:32px">
+      <h1 style="margin:0 0 10px;font-size:20px;color:#0e1726">SMTP is configured correctly</h1>
+      <p style="margin:0 0 22px;font-size:14px;line-height:22px;color:#5b6577">This is a test message sent from the CALL admin dashboard. If you are reading this in your inbox, email delivery (verification codes and password resets) will work.</p>
+      <p style="margin:0;font-size:12px;color:#9aa8c7">Sent at ${new Date().toUTCString()}</p>
+    </div>
+  </div>
+  </body></html>`,
+  })
+}

@@ -87,15 +87,16 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
   const [sending, setSending] = useState(false)
   /** disappearing-messages composer mode (WhatsApp "View Once" / "24 hours") */
   const [disappearing, setDisappearing] = useState<DisappearingMode>('off')
-  const [showDisappearingMenu, setShowDisappearingMenu] = useState(false)
+  /** attach "+" popup (photo / video / disappearing) — WhatsApp-style, lives INSIDE the input pill */
+  const [attachOpen, setAttachOpen] = useState(false)
   /** screenshot deterrent — true while window is unfocused in disappearing mode */
   const [chatBlurred, setChatBlurred] = useState(false)
-  const disappearingWrapRef = useRef<HTMLDivElement>(null)
+  const attachWrapRef = useRef<HTMLDivElement>(null)
   /** sponsored ads config (admin-controlled message intervals) */
   const [adCfg, setAdCfg] = useState({ firstAfter: 10, interval: 20 })
   const [chatAds, setChatAds] = useState<ServedAd[]>([])
   const scrollRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const typingLast = useRef(0)
   const recorder = useRecorder()
   /* ---------- media: photo (crop) / video (trim) composer ---------- */
@@ -242,16 +243,24 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
     }
   }, [disappearingActive])
 
-  /* close the disappearing-mode popup when clicking outside */
+  /* close the attach "+" popup when clicking outside */
   useEffect(() => {
-    if (!showDisappearingMenu) return
+    if (!attachOpen) return
     const onDoc = (e: MouseEvent) => {
-      const el = disappearingWrapRef.current
-      if (el && !el.contains(e.target as Node)) setShowDisappearingMenu(false)
+      const el = attachWrapRef.current
+      if (el && !el.contains(e.target as Node)) setAttachOpen(false)
     }
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
-  }, [showDisappearingMenu])
+  }, [attachOpen])
+
+  /* textarea auto-grow — max ~6 lines, WhatsApp style */
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`
+  }, [draft])
 
   useEffect(() => {
     const el = scrollRef.current
@@ -766,26 +775,11 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
               </button>
             </div>
           )}
-          <div className="flex items-center gap-2.5">
-            {/* WhatsApp-style attachments: photo (crop) / video (trim) */}
-            <button
-              className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-csoft text-cbrand disabled:opacity-50"
-              aria-label="Send photo"
-              title="Photo — crop before sending"
-              disabled={composerLocked || mediaBusy}
-              onClick={() => photoInputRef.current?.click()}
-            >
-              <ImageIcon size={20} />
-            </button>
-            <button
-              className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-csoft text-cbrand disabled:opacity-50"
-              aria-label="Send video"
-              title="Video — trim before sending"
-              disabled={composerLocked || mediaBusy}
-              onClick={() => videoInputRef.current?.click()}
-            >
-              <Film size={20} />
-            </button>
+          {/* WhatsApp-style composer: EVERYTHING lives inside the input pill.
+           * Attach (+) and emoji flank a full-width auto-growing textarea —
+           * on a 360px phone the input gets ~190px instead of the old ~54px,
+           * and only the send/mic button sits outside the pill. */}
+          <div className="flex items-end gap-2">
             <input
               ref={photoInputRef}
               type="file"
@@ -808,81 +802,112 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
                 e.target.value = ''
               }}
             />
-            <button
-              className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-csoft text-cbrand disabled:opacity-50"
-              aria-label="Emoji"
-              disabled={composerLocked}
-              onClick={() => setShowEmoji((s) => !s)}
-            >
-              <Smile size={21} />
-            </button>
-            {/* disappearing-messages toggle — clock icon with a small popup */}
-            <div className="relative flex-none" ref={disappearingWrapRef}>
-              <button
-                type="button"
-                className={`flex h-11 w-11 items-center justify-center rounded-full disabled:opacity-50 ${
-                  disappearing === 'off' ? 'bg-csoft text-cbrand' : 'bg-[#FFEFC2] text-[#9A6700]'
-                }`}
-                aria-label="Disappearing messages"
-                aria-haspopup="menu"
-                aria-expanded={showDisappearingMenu}
-                title="Disappearing messages"
-                disabled={composerLocked}
-                onClick={() => setShowDisappearingMenu((s) => !s)}
-              >
-                {disappearing === 'once' ? <Eye size={20} /> : disappearing === '24h' ? <Clock size={20} /> : <TimerOff size={20} />}
-              </button>
-              {showDisappearingMenu && (
-                <div
-                  role="menu"
-                  className="absolute bottom-[52px] left-0 z-30 w-[200px] overflow-hidden rounded-2xl border border-cline bg-white py-1 shadow-xl"
+            <div className="flex min-h-12 min-w-0 flex-1 items-end rounded-[24px] bg-[#F0F3FA] pl-1 pr-1">
+              {/* attach (+) — photo / video / disappearing popup */}
+              <div className="relative flex-none" ref={attachWrapRef}>
+                <button
+                  type="button"
+                  className="mb-[3px] flex h-11 w-11 items-center justify-center rounded-full text-cbrand transition hover:bg-[#e2e9fb] disabled:opacity-50"
+                  aria-label="Attach"
+                  aria-haspopup="menu"
+                  aria-expanded={attachOpen}
+                  title="Photo, video or disappearing messages"
+                  disabled={composerLocked}
+                  onClick={() => setAttachOpen((s) => !s)}
                 >
-                  <p className="px-3 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wide text-cmut">Disappearing messages</p>
-                  {([
-                    { key: 'off' as const, label: 'Off', icon: <TimerOff size={17} /> },
-                    { key: '24h' as const, label: '24 hours', icon: <Clock size={17} /> },
-                    { key: 'once' as const, label: 'View once', icon: <Eye size={17} /> },
-                  ]).map((opt) => (
+                  <Plus size={22} className={`transition-transform duration-200 ${attachOpen ? 'rotate-45' : ''}`} />
+                </button>
+                {attachOpen && (
+                  <div
+                    role="menu"
+                    className="absolute bottom-[50px] left-0 z-30 w-[224px] overflow-hidden rounded-2xl border border-cline bg-white py-1 shadow-xl"
+                  >
                     <button
-                      key={opt.key}
-                      role="menuitemradio"
-                      aria-checked={disappearing === opt.key}
-                      className={`flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[13.5px] font-semibold transition hover:bg-cbg ${
-                        disappearing === opt.key ? 'text-cbrand' : 'text-cink'
-                      }`}
+                      role="menuitem"
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13.5px] font-semibold text-cink transition hover:bg-cbg disabled:opacity-50"
+                      disabled={mediaBusy}
                       onClick={() => {
-                        setDisappearing(opt.key)
-                        setShowDisappearingMenu(false)
-                        if (opt.key !== 'off') {
-                          toast.info(`Disappearing messages: ${DISAPPEARING_LABEL[opt.key]}`)
-                        }
+                        setAttachOpen(false)
+                        photoInputRef.current?.click()
                       }}
                     >
-                      <span className="flex-none">{opt.icon}</span>
-                      <span className="min-w-0 flex-1">{opt.label}</span>
-                      {disappearing === opt.key && <Check size={15} className="flex-none text-cbrand" />}
+                      <ImageIcon size={17} className="flex-none text-cbrand" />
+                      <span className="min-w-0 flex-1">Photo <span className="text-[11px] font-medium text-cmut">— crop</span></span>
                     </button>
-                  ))}
-                  <div className="my-1 h-px bg-cline" />
-                  <p className="px-3 py-1.5 text-[11px] leading-[1.4] text-cmut">
-                    Screenshots are discouraged while this is on.
-                  </p>
-                </div>
-              )}
-            </div>
-            <div className="flex h-12 flex-1 items-center rounded-[24px] bg-[#F0F3FA] px-4">
-              <input
+                    <button
+                      role="menuitem"
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13.5px] font-semibold text-cink transition hover:bg-cbg disabled:opacity-50"
+                      disabled={mediaBusy}
+                      onClick={() => {
+                        setAttachOpen(false)
+                        videoInputRef.current?.click()
+                      }}
+                    >
+                      <Film size={17} className="flex-none text-cbrand" />
+                      <span className="min-w-0 flex-1">Video <span className="text-[11px] font-medium text-cmut">— trim</span></span>
+                    </button>
+                    <div className="my-1 h-px bg-cline" />
+                    <p className="px-3.5 pb-0.5 pt-1 text-[10.5px] font-bold uppercase tracking-wide text-cmut">
+                      Disappearing messages
+                    </p>
+                    {([
+                      { key: 'off' as const, label: 'Off', icon: <TimerOff size={16} /> },
+                      { key: '24h' as const, label: '24 hours', icon: <Clock size={16} /> },
+                      { key: 'once' as const, label: 'View once', icon: <Eye size={16} /> },
+                    ]).map((opt) => (
+                      <button
+                        key={opt.key}
+                        role="menuitemradio"
+                        aria-checked={disappearing === opt.key}
+                        className={`flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] font-semibold transition hover:bg-cbg ${
+                          disappearing === opt.key ? 'text-cbrand' : 'text-cink'
+                        }`}
+                        onClick={() => {
+                          setDisappearing(opt.key)
+                          setAttachOpen(false)
+                          if (opt.key !== 'off') {
+                            toast.info(`Disappearing messages: ${DISAPPEARING_LABEL[opt.key]}`)
+                          }
+                        }}
+                      >
+                        <span className="flex-none">{opt.icon}</span>
+                        <span className="min-w-0 flex-1">{opt.label}</span>
+                        {disappearing === opt.key && <Check size={14} className="flex-none text-cbrand" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {/* full-width auto-growing textarea */}
+              <textarea
                 ref={inputRef}
-                className="w-full bg-transparent text-[15px] text-cink outline-none placeholder:text-[#7A8499] disabled:opacity-60"
+                rows={1}
+                className="max-h-[132px] min-h-11 w-full flex-1 resize-none bg-transparent px-1.5 py-[11px] text-[15px] leading-[22px] text-cink outline-none placeholder:text-[#7A8499] disabled:opacity-60"
                 placeholder={blockedByMe ? 'You blocked this contact' : blockedByPeer ? "You can't message this contact" : 'Type a message'}
                 disabled={composerLocked}
                 value={draft}
                 onChange={(e) => onDraftChange(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) void send()
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    void send()
+                  }
                 }}
                 onBlur={() => emitTyping(false)}
               />
+              {/* emoji toggle — inside the pill, WhatsApp style */}
+              <button
+                type="button"
+                className={`mb-[3px] flex h-11 w-11 flex-none items-center justify-center rounded-full transition hover:bg-[#e2e9fb] disabled:opacity-50 ${
+                  showEmoji ? 'text-[#B7791F]' : 'text-cmut hover:text-cink'
+                }`}
+                aria-label="Emoji"
+                aria-pressed={showEmoji}
+                disabled={composerLocked}
+                onClick={() => setShowEmoji((s) => !s)}
+              >
+                <Smile size={22} />
+              </button>
             </div>
             {draft.trim() ? (
               <button

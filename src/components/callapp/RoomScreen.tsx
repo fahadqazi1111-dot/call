@@ -474,7 +474,7 @@ export function RoomScreen({
             />
           ))}
           {Array.from({ length: Math.max(0, MAX_SPEAKERS - Math.min(speakers.length, MAX_SPEAKERS)) }).map((_, i) => (
-            <div key={`empty-${i}`} className="flex aspect-square flex-col items-center justify-center rounded-[18px] border border-dashed border-white/15 text-white/30">
+            <div key={`empty-${i}`} className="flex aspect-square min-h-[92px] flex-col items-center justify-center rounded-[18px] border border-dashed border-white/15 text-white/30">
               <Mic size={20} />
               <span className="mt-1 text-[10px]">Empty seat</span>
             </div>
@@ -755,7 +755,7 @@ function SpeakerTile({
     user.role === 'host' ? <Crown size={14} className="text-[#FFD166]" /> : user.role === 'cohost' ? <Shield size={13} className="text-[#7DD3FC]" /> : null
 
   return (
-    <div className="relative flex aspect-square flex-col items-center justify-center rounded-[18px] bg-white/10 p-2">
+    <div className="relative flex aspect-square min-h-[92px] flex-col items-center justify-center rounded-[18px] bg-white/10 p-2">
       <audio ref={audioRef} autoPlay playsInline className="hidden" />
       <div className={`relative rounded-full p-[3px] ${isMe ? 'bg-cbrand' : 'bg-white/20'}`}>
         <Avatar name={user.name} avatarKey={user.avatarKey} size={54} src={user.avatarUrl} />

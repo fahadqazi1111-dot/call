@@ -32,7 +32,7 @@ export function LiveTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop'
   }
 
   useEffect(() => {
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
     const t = window.setInterval(() => void load(), 15_000)
     return () => window.clearInterval(t)
   }, [])

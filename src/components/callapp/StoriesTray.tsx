@@ -28,7 +28,7 @@ export function StoriesTray({ variant = 'mobile' }: { variant?: 'mobile' | 'desk
   }
 
   useEffect(() => {
-    queueMicrotask(() => void load())
+    Promise.resolve().then(() => void load())
     const t = window.setInterval(() => void load(), 30_000)
     const onRefresh = () => void load()
     window.addEventListener('call:stories-refresh', onRefresh)
