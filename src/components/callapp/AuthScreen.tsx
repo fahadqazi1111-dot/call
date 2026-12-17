@@ -3,19 +3,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
+import { AnimatePresence, motion, type Variants } from 'framer-motion'
 import { CallWordmark } from './CallLogo'
 import { LegalFooter } from './LegalFooter'
 import { PhoneField } from './PhoneField'
 import { parseSmartPhone } from '@/lib/callapp/phone'
-import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp'
 import {
-  AlertCircle,
+  AuthBackdrop,
+  ErrorBanner,
+  MethodSwitch,
+  ModeSwitch,
+  OtpBoxes,
+  PhoneChip,
+  SandboxBanner,
+} from './auth-ui'
+import {
   CheckCircle2,
   ChevronLeft,
   Eye,
   EyeOff,
   Info,
-  KeyRound,
   Loader2,
   Lock,
   Mail,
@@ -39,6 +46,24 @@ interface GoogleInfo {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** Depth of each step in the auth flow — used ONLY to pick the slide
+ *  direction of the step transition (deeper = forward, shallower = back). */
+const STEP_DEPTH: Record<Step, number> = {
+  start: 0,
+  otp: 1,
+  forgot: 1,
+  google: 1,
+  google_phone: 2,
+  reset: 2,
+  google_otp: 3,
+}
+
+const stepVariants: Variants = {
+  enter: (dir: number) => ({ opacity: 0, x: 28 * dir }),
+  center: { opacity: 1, x: 0 },
+  exit: (dir: number) => ({ opacity: 0, x: -20 * dir }),
+}
 
 /** Turn "Ayesha Siddiqui" into "ayeshasiddiqui" — a username suggestion. */
 function suggestUsername(name: string): string {
@@ -81,69 +106,17 @@ interface GsiWindow {
 
 /* ================= shared bits ================= */
 
-function FieldLabel({ children }: { children: React.ReactNode }) {
-  return <label className="mb-2 block text-[13px] font-semibold text-[#4A5568]">{children}</label>
-}
-
-/**
- * Honest sandbox banner — shown only when the backend returned `sandbox: true`
- * (no SMS/SMTP provider configured). It clearly states that the code is being
- * surfaced in-app for development/preview and that production requires an
- * SMS/SMTP provider to be configured in the admin panel.
- */
-function SandboxBanner({
-  code,
-  onFill,
-  channel,
-}: {
-  code: string
-  onFill: () => void
-  channel?: 'phone' | 'email'
-}) {
+function FieldLabel({ children, htmlFor }: { children: React.ReactNode; htmlFor?: string }) {
   return (
-    <div className="mb-3 flex items-start gap-3 rounded-2xl border border-[#F5A52433] bg-[#FFF8EB] p-3.5">
-      <KeyRound size={18} className="mt-0.5 flex-none text-[#B45309]" />
-      <div className="text-[12.5px] leading-5 text-[#7A5B16]">
-        <b>Sandbox mode.</b>{' '}
-        {channel === 'email'
-          ? 'No SMTP server is configured — your email code is shown here so you can complete the flow.'
-          : 'No SMS provider is configured — your code is shown here so you can complete the flow.'}{' '}
-        <button
-          className="font-bold tracking-widest text-[#B45309] underline decoration-dotted"
-          onClick={onFill}
-        >
-          {code}
-        </button>
-        <div className="mt-1 text-[11px] text-[#9A7716]">
-          Configure an {channel === 'email' ? 'SMTP server' : 'SMS provider'} in Admin →
-          Authentication to send real {channel === 'email' ? 'emails' : 'messages'}.
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function OtpSlots({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <div className="flex justify-center">
-      <InputOTP maxLength={6} value={value} onChange={onChange}>
-        <InputOTPGroup className="gap-2">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <InputOTPSlot
-              key={i}
-              index={i}
-              className="h-12 w-11 rounded-2xl border-[1.5px] border-[#DDE3EE] text-base font-bold shadow-none md:h-[48px] md:w-10"
-            />
-          ))}
-        </InputOTPGroup>
-      </InputOTP>
-    </div>
+    <label htmlFor={htmlFor} className="mb-2 block text-[13px] font-semibold text-[#42506B]">
+      {children}
+    </label>
   )
 }
 
 function VerifiedPill({ label }: { label: string }) {
   return (
-    <span className="flex items-center gap-1 rounded-full bg-[#EDFAF3] px-2 py-0.5 text-[11px] font-bold text-[#067647]">
+    <span className="flex items-center gap-1 rounded-full border border-[#12B76A]/25 bg-[#EDFAF3] px-2 py-0.5 text-[11px] font-bold text-[#067647]">
       <CheckCircle2 size={12} /> {label}
     </span>
   )
@@ -899,777 +872,850 @@ export function AuthScreen() {
   const showBack = step !== 'start'
   const showTabs = step === 'start'
 
+  // Slide direction for the step transition (presentational only). Computed
+  // DURING render (React's adjust-state-on-change pattern) so AnimatePresence
+  // receives the final direction in the same commit as the new step key —
+  // the exiting step then animates out once and is unmounted cleanly.
+  const [prevStep, setPrevStep] = useState<Step>(step)
+  const [animDir, setAnimDir] = useState(1)
+  if (step !== prevStep) {
+    setPrevStep(step)
+    setAnimDir(STEP_DEPTH[step] >= STEP_DEPTH[prevStep] ? 1 : -1)
+  }
+
   return (
-    <div className="app-scroll absolute inset-0 overflow-y-auto bg-white md:bg-page-grad">
-      <div className="mx-auto flex min-h-full w-full max-w-[480px] flex-col px-5 pb-8 pt-14 sm:px-6 md:pb-9 md:pt-10">
-        <div className="md:my-auto">
-          <div className="md:rounded-[30px] md:border md:border-white md:bg-white/95 md:p-8 md:shadow-[0_36px_90px_-45px_rgba(14,23,38,0.45)] lg:p-9">
-            {/* ---------- header ---------- */}
-            <div>
-              {showBack && (
-                <button
-                  className="mb-4 flex h-9 w-9 items-center justify-center rounded-full bg-csoft text-cbrand transition hover:bg-[#e2e9fb]"
-                  onClick={back}
-                  aria-label="Back"
-                >
-                  <ChevronLeft size={20} />
-                </button>
-              )}
-              <div className="flex items-center gap-3">
-                <CallWordmark size={38} showTagline={false} />
-              </div>
-              <h1 className="mt-5 text-[28px] font-extrabold leading-tight tracking-tight text-cink md:text-[30px]">
-                {header.t}
-              </h1>
-              <p className="mt-1.5 text-[14.5px] leading-6 text-cmut">{header.s}</p>
-            </div>
+    <div className="app-scroll absolute inset-0 overflow-y-auto bg-white">
+      <div className="relative min-h-full">
+        {/* ambient background — desktop panes only (brand glows + faint dot grid) */}
+        <AuthBackdrop />
 
-            {/* ---------- mode tabs ---------- */}
-            {showTabs && (
-              <div className="mt-6 grid grid-cols-2 gap-1.5 rounded-[18px] bg-cbg p-1.5">
-                {(['login', 'signup'] as const).map((m) => (
-                  <button
-                    key={m}
-                    className={`h-11 rounded-[14px] text-[14px] font-bold transition-all ${
-                      mode === m
-                        ? 'bg-white text-cink shadow-[0_2px_8px_rgba(14,23,38,0.1)]'
-                        : 'text-cmut hover:text-cink'
-                    }`}
-                    onClick={() => switchMode(m)}
-                  >
-                    {m === 'login' ? 'Log in' : 'Sign up'}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* ================= LOGIN ================= */}
-            {step === 'start' && mode === 'login' && (
-              <div className="mt-6">
-                {/* method toggle pills */}
-                <div className="flex gap-2">
-                  <button
+        <div className="relative z-10 mx-auto flex min-h-full w-full max-w-[480px] flex-col px-5 pb-8 pt-14 sm:px-6 md:pb-10 md:pt-10">
+          <motion.div
+            className="md:my-auto"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, ease: [0.25, 0.46, 0.45, 0.94] }}
+          >
+            <div className="relative md:rounded-[28px] md:border md:border-white/70 md:bg-white/[0.94] md:p-7 md:shadow-[0_40px_90px_-32px_rgba(14,23,38,0.38),0_4px_16px_-6px_rgba(14,23,38,0.10)] md:ring-1 md:ring-[#0e1726]/[0.04] md:backdrop-blur-xl lg:p-9">
+              {/* ---------- header ---------- */}
+              <div>
+                {showBack && (
+                  <motion.button
                     type="button"
-                    className={`flex h-11 flex-1 items-center justify-center gap-2 rounded-full text-[13.5px] font-bold transition ${
-                      loginMethod === 'email' ? 'bg-cbrand text-white' : 'bg-csoft text-cmut'
-                    }`}
-                    onClick={() => switchLoginMethod('email')}
-                    aria-pressed={loginMethod === 'email'}
+                    whileTap={{ scale: 0.9 }}
+                    className="absolute -left-1.5 -top-1.5 z-20 flex h-11 w-11 items-center justify-center rounded-full bg-csoft text-cbrand shadow-[0_2px_8px_rgba(14,23,38,0.08)] transition hover:bg-[#e2e9fb]"
+                    onClick={back}
+                    aria-label="Back"
                   >
-                    <Mail size={16} /> Email
-                  </button>
-                  <button
-                    type="button"
-                    className={`flex h-11 flex-1 items-center justify-center gap-2 rounded-full text-[13.5px] font-bold transition ${
-                      loginMethod === 'phone' ? 'bg-cbrand text-white' : 'bg-csoft text-cmut'
-                    }`}
-                    onClick={() => switchLoginMethod('phone')}
-                    aria-pressed={loginMethod === 'phone'}
-                  >
-                    <Phone size={16} /> Phone
-                  </button>
+                    <ChevronLeft size={22} />
+                  </motion.button>
+                )}
+                <div className="flex justify-center">
+                  <CallWordmark size={40} />
                 </div>
+                <div className="mt-5">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={`${mode}-${step}`}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      transition={{ duration: 0.22, ease: 'easeOut' }}
+                    >
+                      <h1 className="text-center text-[26px] font-extrabold leading-tight tracking-tight text-cink md:text-[28px]">
+                        {header.t}
+                      </h1>
+                      <p className="mt-1.5 text-center text-[14.5px] leading-6 text-cmut">{header.s}</p>
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+              </div>
 
-                {loginMethod === 'email' ? (
-                  <div className="mt-5">
-                    <FieldLabel>Email</FieldLabel>
-                    <div className="relative">
-                      <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
-                        <Mail size={18} />
-                      </span>
-                      <input
-                        className="app-input w-full has-icon"
-                        inputMode="email"
-                        autoCapitalize="none"
-                        autoComplete="email"
-                        placeholder="you@example.com"
-                        value={identifier}
-                        onChange={(e) => setIdentifier(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && loginReady && !busy && submitLogin()}
-                      />
-                    </div>
+              {/* ---------- mode switch ---------- */}
+              {showTabs && <ModeSwitch mode={mode} onChange={switchMode} />}
 
-                    <div className="mt-4">
-                      <FieldLabel>Password</FieldLabel>
+              {/* ---------- step content — direction-aware slide + fade ---------- */}
+              <AnimatePresence mode="popLayout" custom={animDir} initial={false}>
+                <motion.div
+                  key={`${mode}-${step}`}
+                  custom={animDir}
+                  variants={stepVariants}
+                  initial="enter"
+                  animate="center"
+                  exit="exit"
+                  transition={{ duration: 0.26, ease: [0.25, 0.46, 0.45, 0.94] }}
+                >
+
+                  {/* ================= LOGIN ================= */}
+                  {step === 'start' && mode === 'login' && (
+                    <form className="mt-6" onSubmit={(e) => e.preventDefault()}>
+                      {/* method toggle — email / phone */}
+                      <MethodSwitch method={loginMethod} onChange={switchLoginMethod} />
+
+                      {loginMethod === 'email' ? (
+                        <div className="mt-5">
+                          <FieldLabel htmlFor="login-email">Email</FieldLabel>
+                          <div className="relative">
+                            <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
+                              <Mail size={18} />
+                            </span>
+                            <input
+                              id="login-email"
+                              className="app-input w-full has-icon"
+                              inputMode="email"
+                              autoCapitalize="none"
+                              autoComplete="email"
+                              placeholder="you@example.com"
+                              value={identifier}
+                              onChange={(e) => setIdentifier(e.target.value)}
+                              onKeyDown={(e) => e.key === 'Enter' && loginReady && !busy && submitLogin()}
+                            />
+                          </div>
+
+                          <div className="mt-4">
+                            <FieldLabel htmlFor="login-password">Password</FieldLabel>
+                            <div className="relative">
+                              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
+                                <Lock size={18} />
+                              </span>
+                              <input
+                                id="login-password"
+                                className="app-input w-full has-icon has-trailing"
+                                type={showPw ? 'text' : 'password'}
+                                autoComplete="current-password"
+                                placeholder="Your password"
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && loginReady && !busy && submitLogin()}
+                              />
+                              <button
+                                type="button"
+                                className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-cmut transition hover:bg-cbg hover:text-cink"
+                                onClick={() => setShowPw((v) => !v)}
+                                aria-label={showPw ? 'Hide password' : 'Show password'}
+                              >
+                                {showPw ? <EyeOff size={17} /> : <Eye size={17} />}
+                              </button>
+                            </div>
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                className="inline-flex min-h-11 items-center text-[13px] font-semibold text-cbrand transition hover:underline"
+                                onClick={openForgot}
+                              >
+                                Forgot password?
+                              </button>
+                            </div>
+                          </div>
+
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.99 }}
+                            className="btn-p mt-3 w-full disabled:opacity-50"
+                            disabled={busy || !loginReady}
+                            onClick={submitLogin}
+                          >
+                            {busy ? (
+                              <>
+                                <Loader2 size={18} className="animate-spin" /> Please wait…
+                              </>
+                            ) : (
+                              'Log in'
+                            )}
+                          </motion.button>
+                        </div>
+                      ) : (
+                        <div className="mt-5">
+                          <FieldLabel>Phone number</FieldLabel>
+                          <PhoneField
+                            country={country}
+                            onCountryChange={setCountry}
+                            value={identifier}
+                            onChange={setIdentifier}
+                            onEnter={() => loginReady && !busy && submitLogin()}
+                          />
+                          <p className="mt-1.5 text-[11.5px] leading-4 text-[#9AA8C7]">
+                            Local or international — e.g. <b>0332 5601789</b> is understood as{' '}
+                            <b>+92 332 5601789</b> automatically. We will send you a one-time code to verify your
+                            number.
+                          </p>
+
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.99 }}
+                            className="btn-p mt-4 w-full disabled:opacity-50"
+                            disabled={busy || !loginReady}
+                            onClick={submitLogin}
+                          >
+                            {busy ? (
+                              <>
+                                <Loader2 size={18} className="animate-spin" /> Please wait…
+                              </>
+                            ) : (
+                              <>
+                                <Phone size={18} /> Send code
+                              </>
+                            )}
+                          </motion.button>
+                        </div>
+                      )}
+
+                      <div className="my-5 flex items-center gap-3 text-[12.5px] text-cmut">
+                        <div className="h-px flex-1 bg-cline" /> or <div className="h-px flex-1 bg-cline" />
+                      </div>
+
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.98 }}
+                        className="flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl border-[1.5px] border-cline bg-white text-[15px] font-bold text-cink shadow-[0_1px_3px_rgba(14,23,38,0.08)] transition hover:border-[#c9d3ec] hover:shadow-[0_8px_20px_-8px_rgba(14,23,38,0.18)]"
+                        onClick={() => {
+                          setError('')
+                          setStep('google')
+                        }}
+                      >
+                        <GoogleG /> Continue with Google
+                      </motion.button>
+
+                      <p className="mt-5 text-center text-[11.5px] leading-4 text-[#9AA8C7]">
+                        By continuing you agree to CALL&apos;s{' '}
+                        <Link
+                          href="/legal/terms"
+                          className="underline-offset-2 hover:text-cbrand hover:underline"
+                        >
+                          Terms
+                        </Link>{' '}
+                        and{' '}
+                        <Link
+                          href="/legal/privacy"
+                          className="underline-offset-2 hover:text-cbrand hover:underline"
+                        >
+                          Privacy Policy
+                        </Link>
+                        .
+                      </p>
+                    </form>
+                  )}
+
+                  {/* ================= SIGNUP (unified — phone always, email optional) ================= */}
+                  {step === 'start' && mode === 'signup' && (
+                    <form className="mt-6" onSubmit={(e) => e.preventDefault()}>
+                      {/* Full name */}
+                      <FieldLabel htmlFor="signup-name">Full name</FieldLabel>
                       <div className="relative">
                         <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
-                          <Lock size={18} />
+                          <User size={18} />
                         </span>
                         <input
-                          className="app-input w-full has-icon has-trailing"
-                          type={showPw ? 'text' : 'password'}
-                          autoComplete="current-password"
-                          placeholder="Your password"
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          onKeyDown={(e) => e.key === 'Enter' && loginReady && !busy && submitLogin()}
+                          id="signup-name"
+                          className="app-input w-full has-icon"
+                          placeholder="Your name"
+                          autoComplete="name"
+                          value={name}
+                          onChange={(e) => {
+                            setName(e.target.value)
+                            if (!usernameTouched) setUsername(suggestUsername(e.target.value))
+                          }}
                         />
-                        <button
-                          type="button"
-                          className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-cmut transition hover:bg-cbg hover:text-cink"
-                          onClick={() => setShowPw((v) => !v)}
-                          aria-label={showPw ? 'Hide password' : 'Show password'}
-                        >
-                          {showPw ? <EyeOff size={17} /> : <Eye size={17} />}
-                        </button>
                       </div>
-                      <div className="mt-2 text-right">
-                        <button
-                          type="button"
-                          className="text-[13px] font-semibold text-cbrand hover:underline"
-                          onClick={openForgot}
-                        >
-                          Forgot password?
-                        </button>
-                      </div>
-                    </div>
 
-                    <button
-                      className="btn-p mt-4 w-full disabled:opacity-50"
-                      disabled={busy || !loginReady}
-                      onClick={submitLogin}
-                    >
-                      {busy ? (
-                        <>
-                          <Loader2 size={18} className="animate-spin" /> Please wait…
-                        </>
-                      ) : (
-                        'Log in'
-                      )}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="mt-5">
-                    <FieldLabel>Phone number</FieldLabel>
-                    <PhoneField
-                      country={country}
-                      onCountryChange={setCountry}
-                      value={identifier}
-                      onChange={setIdentifier}
-                      onEnter={() => loginReady && !busy && submitLogin()}
-                    />
-                    <p className="mt-1.5 text-[11.5px] leading-4 text-[#9AA8C7]">
-                      Local or international — e.g. <b>0332 5601789</b> is understood as{' '}
-                      <b>+92 332 5601789</b> automatically. We will send you a one-time code to verify your number.
-                    </p>
-
-                    <button
-                      className="btn-p mt-4 w-full disabled:opacity-50"
-                      disabled={busy || !loginReady}
-                      onClick={submitLogin}
-                    >
-                      {busy ? (
-                        <>
-                          <Loader2 size={18} className="animate-spin" /> Please wait…
-                        </>
-                      ) : (
-                        <>
-                          <Phone size={18} /> Send code
-                        </>
-                      )}
-                    </button>
-                  </div>
-                )}
-
-                <div className="my-5 flex items-center gap-3 text-[12.5px] text-cmut">
-                  <div className="h-px flex-1 bg-cline" /> or <div className="h-px flex-1 bg-cline" />
-                </div>
-
-                <button
-                  className="btn-p flex w-full items-center justify-center gap-2.5 border border-cline bg-white text-cink shadow-[0_1px_2px_rgba(14,23,38,0.08)]"
-                  onClick={() => {
-                    setError('')
-                    setStep('google')
-                  }}
-                >
-                  <GoogleG /> Continue with Google
-                </button>
-
-                <p className="mt-5 text-center text-[11.5px] leading-4 text-[#9AA8C7]">
-                  By continuing you agree to CALL&apos;s{' '}
-                  <Link
-                    href="/legal/terms"
-                    className="underline-offset-2 hover:text-cbrand hover:underline"
-                  >
-                    Terms
-                  </Link>{' '}
-                  and{' '}
-                  <Link
-                    href="/legal/privacy"
-                    className="underline-offset-2 hover:text-cbrand hover:underline"
-                  >
-                    Privacy Policy
-                  </Link>
-                  .
-                </p>
-              </div>
-            )}
-
-            {/* ================= SIGNUP (unified — phone always, email optional) ================= */}
-            {step === 'start' && mode === 'signup' && (
-              <div className="mt-6">
-                {/* Full name */}
-                <FieldLabel>Full name</FieldLabel>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
-                    <User size={18} />
-                  </span>
-                  <input
-                    className="app-input w-full has-icon"
-                    placeholder="Your name"
-                    autoComplete="name"
-                    value={name}
-                    onChange={(e) => {
-                      setName(e.target.value)
-                      if (!usernameTouched) setUsername(suggestUsername(e.target.value))
-                    }}
-                  />
-                </div>
-
-                <div className="mt-4">
-                  <UsernameField
-                    value={username}
-                    onChange={(v) => {
-                      setUsernameTouched(true)
-                      setUsername(v)
-                    }}
-                  />
-                </div>
-
-                {/* Phone (always required) */}
-                <div className="mt-4">
-                  <FieldLabel>
-                    Phone number <span className="font-normal text-cmut">(required — we verify it)</span>
-                  </FieldLabel>
-                  <PhoneField
-                    country={country}
-                    onCountryChange={setCountry}
-                    value={phone}
-                    onChange={(v) => {
-                      setPhone(v)
-                      setPhoneVerified(false)
-                      setPhoneSent(false)
-                    }}
-                    placeholder="3XX 1234567"
-                  />
-                </div>
-
-                {/* Email (optional, but if entered, must be verified) */}
-                <div className="mt-3">
-                  <FieldLabel>
-                    Email <span className="font-normal text-cmut">(optional — recommended for recovery)</span>
-                  </FieldLabel>
-                  <div className="relative">
-                    <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
-                      <Mail size={18} />
-                    </span>
-                    <input
-                      className="app-input w-full has-icon"
-                      type="email"
-                      inputMode="email"
-                      autoCapitalize="none"
-                      autoComplete="email"
-                      placeholder="you@example.com"
-                      value={signupEmail}
-                      onChange={(e) => {
-                        setSignupEmail(e.target.value)
-                        setEmailVerified(false)
-                        setEmailSent(false)
-                      }}
-                    />
-                  </div>
-                </div>
-
-                {/* Password */}
-                <div className="mt-3">
-                  <FieldLabel>Password</FieldLabel>
-                  <div className="relative">
-                    <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
-                      <Lock size={18} />
-                    </span>
-                    <input
-                      className="app-input w-full has-icon has-trailing"
-                      type={showPw ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      placeholder="At least 8 characters"
-                      value={signupPassword}
-                      onChange={(e) => setSignupPassword(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-cmut transition hover:bg-cbg hover:text-cink"
-                      onClick={() => setShowPw((v) => !v)}
-                      aria-label={showPw ? 'Hide password' : 'Show password'}
-                    >
-                      {showPw ? <EyeOff size={17} /> : <Eye size={17} />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* ============ Phone OTP verification (inline) ============ */}
-                <div className="mt-5 rounded-2xl border border-cline bg-[#FBFCFE] p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="flex items-center gap-1.5 text-[13px] font-bold text-cink">
-                      <Smartphone size={15} className="text-cbrand" /> Phone verification
-                      {phoneVerified && <VerifiedPill label="Verified" />}
-                    </p>
-                    {!phoneVerified && (
-                      <button
-                        className="rounded-full bg-csoft px-3 py-1.5 text-[11.5px] font-bold text-cbrand transition hover:bg-[#e2e9fb] disabled:opacity-50"
-                        disabled={busy || phone.replace(/\D/g, '').length < 7 || phoneResendIn > 0}
-                        onClick={() => void sendPhoneCode()}
-                      >
-                        {phoneResendIn > 0
-                          ? `Resend in ${phoneResendIn}s`
-                          : phoneSent
-                            ? 'Resend code'
-                            : 'Send code'}
-                      </button>
-                    )}
-                  </div>
-
-                  {!phoneVerified && phoneSent && (
-                    <div className="mt-3">
-                      {phoneSandbox && phoneDevCode && (
-                        <SandboxBanner
-                          code={phoneDevCode}
-                          channel="phone"
-                          onFill={() => setPhoneCode(phoneDevCode)}
+                      <div className="mt-4">
+                        <UsernameField
+                          value={username}
+                          onChange={(v) => {
+                            setUsernameTouched(true)
+                            setUsername(v)
+                          }}
                         />
-                      )}
-                      <OtpSlots value={phoneCode} onChange={setPhoneCode} />
-                      <button
-                        className="btn-p mt-3 w-full disabled:opacity-50"
-                        disabled={busy || phoneCode.length < 6}
-                        onClick={() => void verifyPhoneCode()}
-                      >
-                        <ShieldCheck size={16} /> {busy ? 'Verifying…' : 'Verify phone'}
-                      </button>
-                    </div>
-                  )}
+                      </div>
 
-                  {!phoneSent && !phoneVerified && (
-                    <p className="mt-1 text-[11.5px] leading-4 text-cmut">
-                      Tap <b>Send code</b> to receive a 6-digit verification code by SMS (or shown here in sandbox mode when no SMS provider is configured).
-                    </p>
-                  )}
-                </div>
+                      {/* Phone (always required) */}
+                      <div className="mt-4">
+                        <FieldLabel>
+                          Phone number <span className="font-normal text-cmut">(required — we verify it)</span>
+                        </FieldLabel>
+                        <PhoneField
+                          country={country}
+                          onCountryChange={setCountry}
+                          value={phone}
+                          onChange={(v) => {
+                            setPhone(v)
+                            setPhoneVerified(false)
+                            setPhoneSent(false)
+                          }}
+                          placeholder="3XX 1234567"
+                        />
+                      </div>
 
-                {/* ============ Email OTP verification (inline, only if email provided) ============ */}
-                {emailProvided && (
-                  <div className="mt-3 rounded-2xl border border-cline bg-[#FBFCFE] p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="flex items-center gap-1.5 text-[13px] font-bold text-cink">
-                        <Mail size={15} className="text-cbrand" /> Email verification
-                        {emailVerified && <VerifiedPill label="Verified" />}
-                      </p>
-                      {!emailVerified && (
-                        <button
-                          className="rounded-full bg-csoft px-3 py-1.5 text-[11.5px] font-bold text-cbrand transition hover:bg-[#e2e9fb] disabled:opacity-50"
-                          disabled={busy || emailResendIn > 0}
-                          onClick={() => void sendEmailCode()}
-                        >
-                          {emailResendIn > 0
-                            ? `Resend in ${emailResendIn}s`
-                            : emailSent
-                              ? 'Resend code'
-                              : 'Send code'}
-                        </button>
-                      )}
-                    </div>
-
-                    {!emailVerified && emailSent && (
+                      {/* Email (optional, but if entered, must be verified) */}
                       <div className="mt-3">
-                        {emailSandbox && emailDevCode && (
+                        <FieldLabel htmlFor="signup-email">
+                          Email <span className="font-normal text-cmut">(optional — recommended for recovery)</span>
+                        </FieldLabel>
+                        <div className="relative">
+                          <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
+                            <Mail size={18} />
+                          </span>
+                          <input
+                            id="signup-email"
+                            className="app-input w-full has-icon"
+                            type="email"
+                            inputMode="email"
+                            autoCapitalize="none"
+                            autoComplete="email"
+                            placeholder="you@example.com"
+                            value={signupEmail}
+                            onChange={(e) => {
+                              setSignupEmail(e.target.value)
+                              setEmailVerified(false)
+                              setEmailSent(false)
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Password */}
+                      <div className="mt-3">
+                        <FieldLabel htmlFor="signup-password">Password</FieldLabel>
+                        <div className="relative">
+                          <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
+                            <Lock size={18} />
+                          </span>
+                          <input
+                            id="signup-password"
+                            className="app-input w-full has-icon has-trailing"
+                            type={showPw ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            placeholder="At least 8 characters"
+                            value={signupPassword}
+                            onChange={(e) => setSignupPassword(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-cmut transition hover:bg-cbg hover:text-cink"
+                            onClick={() => setShowPw((v) => !v)}
+                            aria-label={showPw ? 'Hide password' : 'Show password'}
+                          >
+                            {showPw ? <EyeOff size={17} /> : <Eye size={17} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* ============ Phone OTP verification (inline) ============ */}
+                      <div className="mt-5 rounded-[20px] border border-cline bg-[#F7F9FE] p-4 shadow-[0_1px_2px_rgba(14,23,38,0.04)]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="flex items-center gap-2 text-[13px] font-bold text-cink">
+                            <span className="flex h-7 w-7 items-center justify-center rounded-[10px] bg-white text-cbrand shadow-[0_1px_3px_rgba(14,23,38,0.08)]">
+                              <Smartphone size={14} />
+                            </span>
+                            Phone verification
+                            {phoneVerified && <VerifiedPill label="Verified" />}
+                          </p>
+                          {!phoneVerified && (
+                            <button
+                              type="button"
+                              className="inline-flex min-h-11 items-center rounded-full bg-csoft px-4 text-[11.5px] font-bold text-cbrand transition hover:bg-[#e2e9fb] disabled:opacity-50"
+                              disabled={busy || phone.replace(/\D/g, '').length < 7 || phoneResendIn > 0}
+                              onClick={() => void sendPhoneCode()}
+                            >
+                              {phoneResendIn > 0
+                                ? `Resend in ${phoneResendIn}s`
+                                : phoneSent
+                                  ? 'Resend code'
+                                  : 'Send code'}
+                            </button>
+                          )}
+                        </div>
+
+                        {!phoneVerified && phoneSent && (
+                          <div className="mt-3">
+                            {phoneSandbox && phoneDevCode && (
+                              <SandboxBanner
+                                code={phoneDevCode}
+                                channel="phone"
+                                onFill={() => setPhoneCode(phoneDevCode)}
+                              />
+                            )}
+                            <OtpBoxes value={phoneCode} onChange={setPhoneCode} />
+                            <motion.button
+                              type="button"
+                              whileTap={{ scale: 0.99 }}
+                              className="btn-p mt-3 w-full disabled:opacity-50"
+                              disabled={busy || phoneCode.length < 6}
+                              onClick={() => void verifyPhoneCode()}
+                            >
+                              <ShieldCheck size={16} /> {busy ? 'Verifying…' : 'Verify phone'}
+                            </motion.button>
+                          </div>
+                        )}
+
+                        {!phoneSent && !phoneVerified && (
+                          <p className="mt-1 text-[11.5px] leading-4 text-cmut">
+                            Tap <b>Send code</b> to receive a 6-digit verification code by SMS (or shown here in
+                            sandbox mode when no SMS provider is configured).
+                          </p>
+                        )}
+                      </div>
+
+                      {/* ============ Email OTP verification (inline, only if email provided) ============ */}
+                      {emailProvided && (
+                        <div className="mt-3 rounded-[20px] border border-cline bg-[#F7F9FE] p-4 shadow-[0_1px_2px_rgba(14,23,38,0.04)]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="flex items-center gap-2 text-[13px] font-bold text-cink">
+                              <span className="flex h-7 w-7 items-center justify-center rounded-[10px] bg-white text-cbrand shadow-[0_1px_3px_rgba(14,23,38,0.08)]">
+                                <Mail size={14} />
+                              </span>
+                              Email verification
+                              {emailVerified && <VerifiedPill label="Verified" />}
+                            </p>
+                            {!emailVerified && (
+                              <button
+                                type="button"
+                                className="inline-flex min-h-11 items-center rounded-full bg-csoft px-4 text-[11.5px] font-bold text-cbrand transition hover:bg-[#e2e9fb] disabled:opacity-50"
+                                disabled={busy || emailResendIn > 0}
+                                onClick={() => void sendEmailCode()}
+                              >
+                                {emailResendIn > 0
+                                  ? `Resend in ${emailResendIn}s`
+                                  : emailSent
+                                    ? 'Resend code'
+                                    : 'Send code'}
+                              </button>
+                            )}
+                          </div>
+
+                          {!emailVerified && emailSent && (
+                            <div className="mt-3">
+                              {emailSandbox && emailDevCode && (
+                                <SandboxBanner
+                                  code={emailDevCode}
+                                  channel="email"
+                                  onFill={() => setEmailCode(emailDevCode)}
+                                />
+                              )}
+                              <OtpBoxes value={emailCode} onChange={setEmailCode} />
+                              <motion.button
+                                type="button"
+                                whileTap={{ scale: 0.99 }}
+                                className="btn-p mt-3 w-full disabled:opacity-50"
+                                disabled={busy || emailCode.length < 6}
+                                onClick={() => void verifyEmailCode()}
+                              >
+                                <ShieldCheck size={16} /> {busy ? 'Verifying…' : 'Verify email'}
+                              </motion.button>
+                            </div>
+                          )}
+
+                          {!emailSent && !emailVerified && (
+                            <p className="mt-1 text-[11.5px] leading-4 text-cmut">
+                              Tap <b>Send code</b> to receive a 6-digit code by email (or shown here in sandbox mode
+                              when SMTP is not configured).
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Terms agreement */}
+                      <label className="mt-5 flex items-start gap-2.5 rounded-2xl border border-cline/60 bg-cbg p-3.5 text-[12.5px] leading-5 text-cmut">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 h-[18px] w-[18px] flex-none accent-cbrand"
+                          checked={termsAgreed}
+                          onChange={(e) => setTermsAgreed(e.target.checked)}
+                        />
+                        <span>
+                          I agree to CALL&apos;s{' '}
+                          <Link href="/legal/terms" className="text-cbrand underline-offset-2 hover:underline">
+                            Terms of Service
+                          </Link>{' '}
+                          and{' '}
+                          <Link href="/legal/privacy" className="text-cbrand underline-offset-2 hover:underline">
+                            Privacy Policy
+                          </Link>
+                          .
+                        </span>
+                      </label>
+
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.99 }}
+                        className="btn-p mt-5 w-full disabled:opacity-50"
+                        disabled={!canCreateAccount}
+                        onClick={() => void submitSignup()}
+                      >
+                        {busy ? (
+                          <>
+                            <Loader2 size={18} className="animate-spin" /> Creating account…
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck size={18} /> Create my account
+                          </>
+                        )}
+                      </motion.button>
+
+                      <div className="my-5 flex items-center gap-3 text-[12.5px] text-cmut">
+                        <div className="h-px flex-1 bg-cline" /> or <div className="h-px flex-1 bg-cline" />
+                      </div>
+
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.98 }}
+                        className="flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl border-[1.5px] border-cline bg-white text-[15px] font-bold text-cink shadow-[0_1px_3px_rgba(14,23,38,0.08)] transition hover:border-[#c9d3ec] hover:shadow-[0_8px_20px_-8px_rgba(14,23,38,0.18)]"
+                        onClick={() => {
+                          setError('')
+                          setStep('google')
+                        }}
+                      >
+                        <GoogleG /> Continue with Google
+                      </motion.button>
+
+                      {/* Honest sandbox notice */}
+                      <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-cline/60 bg-cbg p-3.5 text-[11.5px] leading-5 text-cmut">
+                        <Info size={15} className="mt-0.5 flex-none text-cbrand" />
+                        <span>
+                          CALL never fakes SMS — when no SMS provider is configured, codes are shown in a yellow{' '}
+                          <b>Sandbox mode</b> banner above. For production, an admin adds Twilio / Vonage / WhatsApp
+                          credentials under Admin → Authentication.
+                        </span>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* ================= phone OTP (LOGIN) ================= */}
+                  {step === 'otp' && (
+                    <form className="mt-6" onSubmit={(e) => e.preventDefault()}>
+                      {/* masked number + edit affordance (back = change number) */}
+                      <PhoneChip phone={loginSmartPhone.international} onEdit={back} />
+
+                      <div className="mt-4">
+                        {devCode && <SandboxBanner code={devCode} channel="phone" onFill={() => setOtp(devCode)} />}
+                        <OtpBoxes value={otp} onChange={setOtp} />
+                      </div>
+
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.99 }}
+                        className="btn-p mt-6 w-full disabled:opacity-50"
+                        disabled={busy || otp.length < 6}
+                        onClick={() => void verifyOtp()}
+                      >
+                        <ShieldCheck size={18} /> {busy ? 'Verifying…' : 'Verify & continue'}
+                      </motion.button>
+
+                      <div className="mt-2 flex min-h-11 items-center justify-center text-sm text-cmut">
+                        {resendIn > 0 ? (
+                          <span>
+                            Resend code in <b className="text-cbrand">{resendIn}s</b>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="inline-flex min-h-11 items-center font-semibold text-cbrand transition hover:underline"
+                            onClick={() => void requestOtp(activePhone, true)}
+                          >
+                            Resend code
+                          </button>
+                        )}
+                      </div>
+                    </form>
+                  )}
+
+                  {/* ================= forgot password ================= */}
+                  {step === 'forgot' && (
+                    <form className="mt-6" onSubmit={(e) => e.preventDefault()}>
+                      <FieldLabel htmlFor="forgot-email">Account email</FieldLabel>
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
+                          <Mail size={18} />
+                        </span>
+                        <input
+                          id="forgot-email"
+                          className="app-input w-full has-icon"
+                          type="email"
+                          inputMode="email"
+                          autoCapitalize="none"
+                          placeholder="you@example.com"
+                          value={resetEmail}
+                          onChange={(e) => setResetEmail(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && resetReady && !busy) void submitForgot()
+                          }}
+                          autoFocus
+                        />
+                      </div>
+                      <p className="mt-2 text-[12px] leading-5 text-cmut">
+                        We email a 6-digit code to this address. Set a new password with it — takes less than a minute.
+                      </p>
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.99 }}
+                        className="btn-p mt-5 w-full disabled:opacity-50"
+                        disabled={busy || !resetReady}
+                        onClick={() => void submitForgot()}
+                      >
+                        <Mail size={18} /> {busy ? 'Sending…' : 'Email me a code'}
+                      </motion.button>
+                    </form>
+                  )}
+
+                  {/* ================= reset password ================= */}
+                  {step === 'reset' && (
+                    <form className="mt-6" onSubmit={(e) => e.preventDefault()}>
+                      {resetDevCode ? (
+                        <SandboxBanner code={resetDevCode} channel="email" onFill={() => setResetCode(resetDevCode)} />
+                      ) : (
+                        resetDelivered && (
+                          <div className="mb-4 flex items-center gap-3 rounded-2xl border border-[#12B76A]/25 bg-[#EDFAF3] p-4">
+                            <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[#12B76A]/15 text-[#067647]">
+                              <CheckCircle2 size={18} />
+                            </span>
+                            <div className="text-[13px] leading-5 text-[#0B5B38]">
+                              Code emailed to <b>{resetEmail}</b>. Check your inbox (and spam folder).
+                            </div>
+                          </div>
+                        )
+                      )}
+                      <OtpBoxes value={resetCode} onChange={setResetCode} />
+                      <div className="mt-5">
+                        <FieldLabel htmlFor="reset-password">New password</FieldLabel>
+                        <div className="relative">
+                          <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
+                            <Lock size={18} />
+                          </span>
+                          <input
+                            id="reset-password"
+                            className="app-input w-full has-icon has-trailing"
+                            type={showPw2 ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            placeholder="At least 8 characters"
+                            value={resetPw}
+                            onChange={(e) => setResetPw(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && submitResetReady && !busy) void submitReset()
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-cmut transition hover:bg-cbg hover:text-cink"
+                            onClick={() => setShowPw2((v) => !v)}
+                            aria-label={showPw2 ? 'Hide password' : 'Show password'}
+                          >
+                            {showPw2 ? <EyeOff size={17} /> : <Eye size={17} />}
+                          </button>
+                        </div>
+                      </div>
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.99 }}
+                        className="btn-p mt-5 w-full disabled:opacity-50"
+                        disabled={busy || !submitResetReady}
+                        onClick={() => void submitReset()}
+                      >
+                        <ShieldCheck size={18} /> {busy ? 'Saving…' : 'Set new password'}
+                      </motion.button>
+                      <div className="mt-2 flex min-h-11 items-center justify-center text-sm text-cmut">
+                        {resetResendIn > 0 ? (
+                          <span>
+                            Resend email in <b className="text-cbrand">{resetResendIn}s</b>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="inline-flex min-h-11 items-center font-semibold text-cbrand transition hover:underline"
+                            onClick={() => void submitForgot(true)}
+                          >
+                            Resend email
+                          </button>
+                        )}
+                      </div>
+                    </form>
+                  )}
+
+                  {/* ================= google ================= */}
+                  {step === 'google' && (
+                    <div className="mt-6">
+                      <div className="flex min-h-[150px] flex-col items-center justify-center gap-4 rounded-[24px] border border-cline bg-gradient-to-b from-[#F5F8FE] to-[#FBFCFE] p-6">
+                        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white shadow-[0_6px_20px_-6px_rgba(14,23,38,0.18)]">
+                          <GoogleG size={26} />
+                        </span>
+                        <p className="max-w-[300px] text-center text-[13px] leading-5 text-cmut">
+                          A unique username is generated from your Google name automatically. You can change it later
+                          from your profile.
+                        </p>
+                        {nativeGoogleClientId ? (
+                          /* Native app (CALL — Capacitor): system account picker */
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.98 }}
+                            disabled={busy}
+                            onClick={() => void nativeGoogleSignIn()}
+                            className="flex h-12 min-w-[230px] items-center justify-center gap-3 rounded-2xl border-[1.5px] border-cline bg-white px-6 text-[14px] font-bold text-[#3c4043] shadow-[0_1px_3px_rgba(14,23,38,0.08)] transition hover:border-[#c9d3ec] hover:shadow-md disabled:opacity-50"
+                          >
+                            <GoogleG size={18} /> Continue with Google
+                          </motion.button>
+                        ) : (
+                          <div ref={googleHostRef} className="flex min-h-[44px] items-center justify-center" />
+                        )}
+                        {busy && (
+                          <div className="flex items-center gap-2 text-sm text-cmut">
+                            <Loader2 size={16} className="animate-spin" /> Signing you in…
+                          </div>
+                        )}
+                      </div>
+                      <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-cline/60 bg-cbg p-4 text-[12px] leading-5 text-cmut">
+                        <Info size={15} className="mt-0.5 flex-none text-cbrand" />
+                        <span>
+                          Google sign-in needs a Google Client ID configured by the admin (Admin panel → Settings →
+                          Auth). Until then, use phone or email.
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ================= google_phone (deferred signup) ================= */}
+                  {step === 'google_phone' && (
+                    <form className="mt-6" onSubmit={(e) => e.preventDefault()}>
+                      {/* Google identity summary */}
+                      {googleInfo && (
+                        <div className="mb-4 flex items-center gap-3 rounded-[20px] border border-cline bg-[#F7F9FE] p-3.5 shadow-[0_1px_2px_rgba(14,23,38,0.04)]">
+                          {googleInfo.avatarUrl ? (
+                            <img
+                              src={googleInfo.avatarUrl}
+                              alt=""
+                              className="h-11 w-11 flex-none rounded-full object-cover ring-2 ring-white"
+                            />
+                          ) : (
+                            <span className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-white shadow-sm">
+                              <GoogleG size={20} />
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <p className="truncate text-[13.5px] font-bold text-cink">{googleInfo.name}</p>
+                            <p className="truncate text-[12px] text-cmut">{googleInfo.email}</p>
+                          </div>
+                          <span className="ml-auto flex-none">
+                            <VerifiedPill label="Google verified" />
+                          </span>
+                        </div>
+                      )}
+
+                      <FieldLabel>
+                        Phone number{' '}
+                        <span className="font-normal text-cmut">
+                          (required to finish {googleLinkMode ? 'signing in' : 'sign-up'})
+                        </span>
+                      </FieldLabel>
+                      <PhoneField
+                        country={country}
+                        onCountryChange={setCountry}
+                        value={googlePhone}
+                        onChange={setGooglePhone}
+                        autoFocus
+                        onEnter={() => {
+                          if (!busy && googlePhone.replace(/\D/g, '').length >= 7) void sendGooglePhoneCode()
+                        }}
+                      />
+                      <p className="mt-1.5 text-[11.5px] leading-4 text-[#9AA8C7]">
+                        {googleLinkMode
+                          ? 'Your account needs a verified phone number. We send a code to confirm the number is yours.'
+                          : "We never create an account from Google alone — your phone proves you're real and lets contacts find you."}
+                      </p>
+
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.99 }}
+                        className="btn-p mt-4 w-full disabled:opacity-50"
+                        disabled={busy || googlePhone.replace(/\D/g, '').length < 7}
+                        onClick={() => void sendGooglePhoneCode()}
+                      >
+                        {busy ? (
+                          <>
+                            <Loader2 size={18} className="animate-spin" /> Sending…
+                          </>
+                        ) : (
+                          <>
+                            <Phone size={18} /> Send code
+                          </>
+                        )}
+                      </motion.button>
+
+                      <button
+                        type="button"
+                        className="mt-1 inline-flex min-h-11 w-full items-center justify-center text-[12.5px] font-semibold text-cmut transition hover:text-cink"
+                        onClick={cancelGoogleSignup}
+                      >
+                        Use a different account
+                      </button>
+                    </form>
+                  )}
+
+                  {/* ================= google_otp (deferred signup) ================= */}
+                  {step === 'google_otp' && (
+                    <form className="mt-6" onSubmit={(e) => e.preventDefault()}>
+                      {/* masked number + edit affordance (back = change number) */}
+                      <PhoneChip phone={parseSmartPhone(googlePhone, country).international} onEdit={back} />
+
+                      <div className="mt-4">
+                        {googleSandbox && googleDevCode && (
                           <SandboxBanner
-                            code={emailDevCode}
-                            channel="email"
-                            onFill={() => setEmailCode(emailDevCode)}
+                            code={googleDevCode}
+                            channel="phone"
+                            onFill={() => setGoogleCode(googleDevCode)}
                           />
                         )}
-                        <OtpSlots value={emailCode} onChange={setEmailCode} />
-                        <button
-                          className="btn-p mt-3 w-full disabled:opacity-50"
-                          disabled={busy || emailCode.length < 6}
-                          onClick={() => void verifyEmailCode()}
-                        >
-                          <ShieldCheck size={16} /> {busy ? 'Verifying…' : 'Verify email'}
-                        </button>
+                        <OtpBoxes value={googleCode} onChange={setGoogleCode} />
                       </div>
-                    )}
 
-                    {!emailSent && !emailVerified && (
-                      <p className="mt-1 text-[11.5px] leading-4 text-cmut">
-                        Tap <b>Send code</b> to receive a 6-digit code by email (or shown here in sandbox mode when SMTP is not configured).
-                      </p>
-                    )}
-                  </div>
-                )}
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.99 }}
+                        className="btn-p mt-6 w-full disabled:opacity-50"
+                        disabled={busy || googleCode.length < 6}
+                        onClick={() => void verifyGooglePhoneCode()}
+                      >
+                        <ShieldCheck size={18} />{' '}
+                        {busy
+                          ? googleLinkMode
+                            ? 'Verifying…'
+                            : 'Creating account…'
+                          : googleLinkMode
+                            ? 'Verify & continue'
+                            : 'Verify & create account'}
+                      </motion.button>
 
-                {/* Terms agreement */}
-                <label className="mt-5 flex items-start gap-2.5 rounded-2xl bg-cbg p-3.5 text-[12.5px] leading-5 text-cmut">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 h-4 w-4 flex-none accent-[#2f5bea]"
-                    checked={termsAgreed}
-                    onChange={(e) => setTermsAgreed(e.target.checked)}
-                  />
-                  <span>
-                    I agree to CALL&apos;s{' '}
-                    <Link href="/legal/terms" className="text-cbrand underline-offset-2 hover:underline">
-                      Terms of Service
-                    </Link>{' '}
-                    and{' '}
-                    <Link href="/legal/privacy" className="text-cbrand underline-offset-2 hover:underline">
-                      Privacy Policy
-                    </Link>
-                    .
-                  </span>
-                </label>
-
-                <button
-                  className="btn-p mt-5 w-full disabled:opacity-50"
-                  disabled={!canCreateAccount}
-                  onClick={() => void submitSignup()}
-                >
-                  {busy ? (
-                    <>
-                      <Loader2 size={18} className="animate-spin" /> Creating account…
-                    </>
-                  ) : (
-                    <>
-                      <ShieldCheck size={18} /> Create my account
-                    </>
-                  )}
-                </button>
-
-                <div className="my-5 flex items-center gap-3 text-[12.5px] text-cmut">
-                  <div className="h-px flex-1 bg-cline" /> or <div className="h-px flex-1 bg-cline" />
-                </div>
-
-                <button
-                  className="btn-p flex w-full items-center justify-center gap-2.5 border border-cline bg-white text-cink shadow-[0_1px_2px_rgba(14,23,38,0.08)]"
-                  onClick={() => {
-                    setError('')
-                    setStep('google')
-                  }}
-                >
-                  <GoogleG /> Continue with Google
-                </button>
-
-                {/* Honest sandbox notice */}
-                <div className="mt-5 flex items-start gap-2 rounded-2xl bg-cbg p-3.5 text-[11.5px] leading-5 text-cmut">
-                  <Info size={15} className="mt-0.5 flex-none text-cbrand" />
-                  <span>
-                    CALL never fakes SMS — when no SMS provider is configured, codes are shown in a
-                    yellow <b>Sandbox mode</b> banner above. For production, an admin adds Twilio /
-                    Vonage / WhatsApp credentials under Admin → Authentication.
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* ================= phone OTP (LOGIN) ================= */}
-            {step === 'otp' && (
-              <div className="mt-6">
-                {devCode && <SandboxBanner code={devCode} channel="phone" onFill={() => setOtp(devCode)} />}
-                <OtpSlots value={otp} onChange={setOtp} />
-                <button
-                  className="btn-p mt-6 w-full disabled:opacity-50"
-                  disabled={busy || otp.length < 6}
-                  onClick={() => void verifyOtp()}
-                >
-                  <ShieldCheck size={18} /> {busy ? 'Verifying…' : 'Verify & continue'}
-                </button>
-                <div className="mt-4 text-center text-sm text-cmut">
-                  {resendIn > 0 ? (
-                    <span>
-                      Resend code in <b className="text-cbrand">{resendIn}s</b>
-                    </span>
-                  ) : (
-                    <button
-                      className="font-semibold text-cbrand"
-                      onClick={() => void requestOtp(activePhone, true)}
-                    >
-                      Resend code
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* ================= forgot password ================= */}
-            {step === 'forgot' && (
-              <div className="mt-6">
-                <FieldLabel>Account email</FieldLabel>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
-                    <Mail size={18} />
-                  </span>
-                  <input
-                    className="app-input w-full has-icon"
-                    type="email"
-                    inputMode="email"
-                    autoCapitalize="none"
-                    placeholder="you@example.com"
-                    value={resetEmail}
-                    onChange={(e) => setResetEmail(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && resetReady && !busy) void submitForgot()
-                    }}
-                    autoFocus
-                  />
-                </div>
-                <p className="mt-2 text-[12px] leading-5 text-cmut">
-                  We email a 6-digit code to this address. Set a new password with it — takes less than a minute.
-                </p>
-                <button
-                  className="btn-p mt-5 w-full disabled:opacity-50"
-                  disabled={busy || !resetReady}
-                  onClick={() => void submitForgot()}
-                >
-                  <Mail size={18} /> {busy ? 'Sending…' : 'Email me a code'}
-                </button>
-              </div>
-            )}
-
-            {/* ================= reset password ================= */}
-            {step === 'reset' && (
-              <div className="mt-6">
-                {resetDevCode ? (
-                  <SandboxBanner code={resetDevCode} channel="email" onFill={() => setResetCode(resetDevCode)} />
-                ) : (
-                  resetDelivered && (
-                    <div className="mb-5 flex items-center gap-3 rounded-2xl border border-[#12B76A33] bg-[#EDFAF3] p-4">
-                      <CheckCircle2 size={20} className="flex-none text-[#067647]" />
-                      <div className="text-[13px] leading-5 text-[#0B5B38]">
-                        Code emailed to <b>{resetEmail}</b>. Check your inbox (and spam folder).
+                      <div className="mt-2 flex min-h-11 items-center justify-center text-sm text-cmut">
+                        {googleResendIn > 0 ? (
+                          <span>
+                            Resend code in <b className="text-cbrand">{googleResendIn}s</b>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="inline-flex min-h-11 items-center font-semibold text-cbrand transition hover:underline disabled:opacity-50"
+                            disabled={busy}
+                            onClick={() => void sendGooglePhoneCode()}
+                          >
+                            Resend code
+                          </button>
+                        )}
                       </div>
-                    </div>
-                  )
-                )}
-                <OtpSlots value={resetCode} onChange={setResetCode} />
-                <div className="mt-5">
-                  <FieldLabel>New password</FieldLabel>
-                  <div className="relative">
-                    <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-cmut">
-                      <Lock size={18} />
-                    </span>
-                    <input
-                      className="app-input w-full has-icon has-trailing"
-                      type={showPw2 ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      placeholder="At least 8 characters"
-                      value={resetPw}
-                      onChange={(e) => setResetPw(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && submitResetReady && !busy) void submitReset()
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-cmut transition hover:bg-cbg hover:text-cink"
-                      onClick={() => setShowPw2((v) => !v)}
-                      aria-label={showPw2 ? 'Hide password' : 'Show password'}
-                    >
-                      {showPw2 ? <EyeOff size={17} /> : <Eye size={17} />}
-                    </button>
-                  </div>
-                </div>
-                <button
-                  className="btn-p mt-5 w-full disabled:opacity-50"
-                  disabled={busy || !submitResetReady}
-                  onClick={() => void submitReset()}
-                >
-                  <ShieldCheck size={18} /> {busy ? 'Saving…' : 'Set new password'}
-                </button>
-                <div className="mt-4 text-center text-sm text-cmut">
-                  {resetResendIn > 0 ? (
-                    <span>
-                      Resend email in <b className="text-cbrand">{resetResendIn}s</b>
-                    </span>
-                  ) : (
-                    <button className="font-semibold text-cbrand" onClick={() => void submitForgot(true)}>
-                      Resend email
-                    </button>
+
+                      <button
+                        type="button"
+                        className="mt-1 inline-flex min-h-11 w-full items-center justify-center text-[12.5px] font-semibold text-cmut transition hover:text-cink"
+                        onClick={cancelGoogleSignup}
+                      >
+                        Use a different account
+                      </button>
+                    </form>
                   )}
-                </div>
-              </div>
-            )}
+                </motion.div>
+              </AnimatePresence>
 
-            {/* ================= google ================= */}
-            {step === 'google' && (
-              <div className="mt-7">
-                <div className="flex min-h-[130px] flex-col items-center justify-center gap-4 rounded-3xl border border-cline bg-cbg p-6">
-                  <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white shadow-sm">
-                    <GoogleG size={24} />
-                  </span>
-                  <p className="max-w-[300px] text-center text-[13px] leading-5 text-cmut">
-                    A unique username is generated from your Google name automatically. You can change it later
-                    from your profile.
-                  </p>
-                  {nativeGoogleClientId ? (
-                    /* Native app (CALL — Capacitor): system account picker */
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void nativeGoogleSignIn()}
-                      className="flex h-11 min-w-[220px] items-center justify-center gap-3 rounded-full border border-cline bg-white px-6 text-[14px] font-medium text-[#3c4043] shadow-sm transition hover:shadow disabled:opacity-50"
-                    >
-                      <GoogleG size={18} /> Continue with Google
-                    </button>
-                  ) : (
-                    <div ref={googleHostRef} className="flex min-h-[44px] items-center justify-center" />
-                  )}
-                  {busy && (
-                    <div className="flex items-center gap-2 text-sm text-cmut">
-                      <Loader2 size={16} className="animate-spin" /> Signing you in…
-                    </div>
-                  )}
-                </div>
-                <div className="mt-4 flex items-start gap-2 rounded-2xl bg-cbg p-4 text-[12px] leading-5 text-cmut">
-                  <Info size={15} className="mt-0.5 flex-none text-cbrand" />
-                  <span>
-                    Google sign-in needs a Google Client ID configured by the admin (Admin panel → Settings →
-                    Auth). Until then, use phone or email.
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* ================= google_phone (deferred signup) ================= */}
-            {step === 'google_phone' && (
-              <div className="mt-6">
-                {/* Google identity summary */}
-                {googleInfo && (
-                  <div className="mb-4 flex items-center gap-3 rounded-2xl border border-cline bg-[#FBFCFE] p-3.5">
-                    {googleInfo.avatarUrl ? (
-                      <img
-                        src={googleInfo.avatarUrl}
-                        alt=""
-                        className="h-10 w-10 flex-none rounded-full object-cover"
-                      />
-                    ) : (
-                      <span className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-white shadow-sm">
-                        <GoogleG size={20} />
-                      </span>
-                    )}
-                    <div className="min-w-0">
-                      <p className="truncate text-[13.5px] font-bold text-cink">{googleInfo.name}</p>
-                      <p className="truncate text-[12px] text-cmut">{googleInfo.email}</p>
-                    </div>
-                    <span className="ml-auto flex-none">
-                      <VerifiedPill label="Google verified" />
-                    </span>
-                  </div>
-                )}
-
-                <FieldLabel>
-                  Phone number{' '}
-                  <span className="font-normal text-cmut">
-                    (required to finish {googleLinkMode ? 'signing in' : 'sign-up'})
-                  </span>
-                </FieldLabel>
-                <PhoneField
-                  country={country}
-                  onCountryChange={setCountry}
-                  value={googlePhone}
-                  onChange={setGooglePhone}
-                  autoFocus
-                  onEnter={() => {
-                    if (!busy && googlePhone.replace(/\D/g, '').length >= 7) void sendGooglePhoneCode()
-                  }}
-                />
-                <p className="mt-1.5 text-[11.5px] leading-4 text-[#9AA8C7]">
-                  {googleLinkMode
-                    ? 'Your account needs a verified phone number. We send a code to confirm the number is yours.'
-                    : "We never create an account from Google alone — your phone proves you're real and lets contacts find you."}
-                </p>
-
-                <button
-                  className="btn-p mt-4 w-full disabled:opacity-50"
-                  disabled={busy || googlePhone.replace(/\D/g, '').length < 7}
-                  onClick={() => void sendGooglePhoneCode()}
-                >
-                  {busy ? (
-                    <>
-                      <Loader2 size={18} className="animate-spin" /> Sending…
-                    </>
-                  ) : (
-                    <>
-                      <Phone size={18} /> Send code
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  className="mt-3 w-full text-center text-[12.5px] font-semibold text-cmut transition hover:text-cink"
-                  onClick={cancelGoogleSignup}
-                >
-                  Use a different account
-                </button>
-              </div>
-            )}
-
-            {/* ================= google_otp (deferred signup) ================= */}
-            {step === 'google_otp' && (
-              <div className="mt-6">
-                {googleSandbox && googleDevCode && (
-                  <SandboxBanner
-                    code={googleDevCode}
-                    channel="phone"
-                    onFill={() => setGoogleCode(googleDevCode)}
-                  />
-                )}
-                <OtpSlots value={googleCode} onChange={setGoogleCode} />
-                <button
-                  className="btn-p mt-6 w-full disabled:opacity-50"
-                  disabled={busy || googleCode.length < 6}
-                  onClick={() => void verifyGooglePhoneCode()}
-                >
-                  <ShieldCheck size={18} />{' '}
-                  {busy
-                    ? googleLinkMode
-                      ? 'Verifying…'
-                      : 'Creating account…'
-                    : googleLinkMode
-                      ? 'Verify & continue'
-                      : 'Verify & create account'}
-                </button>
-                <div className="mt-4 text-center text-sm text-cmut">
-                  {googleResendIn > 0 ? (
-                    <span>
-                      Resend code in <b className="text-cbrand">{googleResendIn}s</b>
-                    </span>
-                  ) : (
-                    <button
-                      className="font-semibold text-cbrand"
-                      disabled={busy}
-                      onClick={() => void sendGooglePhoneCode()}
-                    >
-                      Resend code
-                    </button>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="mt-3 w-full text-center text-[12.5px] font-semibold text-cmut transition hover:text-cink"
-                  onClick={cancelGoogleSignup}
-                >
-                  Use a different account
-                </button>
-              </div>
-            )}
-
-            {/* ---------- error ---------- */}
-            {error && (
-              <div className="mt-4 flex items-start gap-2.5 rounded-2xl bg-[#FEF0EF] p-3.5">
-                <AlertCircle size={17} className="mt-0.5 flex-none text-cred" />
-                <p className="text-[13px] font-medium leading-5 text-cred">{error}</p>
-              </div>
-            )}
-          </div>
+              {/* ---------- error ---------- */}
+              {error && <ErrorBanner message={error} />}
+            </div>
+          </motion.div>
         </div>
 
         <p className="mt-auto pt-8 text-center text-[12.5px] text-cmut md:pt-6">
