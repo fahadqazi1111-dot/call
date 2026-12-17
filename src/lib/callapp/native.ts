@@ -13,6 +13,72 @@
 import { isNativeApp } from './offline'
 
 /* ------------------------------------------------------------------ */
+/* App-WebView detection + bridge fallback loader                      */
+/* ------------------------------------------------------------------ */
+
+/** True when the user agent is the CALL Android/iOS app WebView.
+ * The native app appends "CallApp/1.0" to every request (capacitor.config
+ * → server.appendUserAgent). Works even in old app builds where the
+ * Capacitor bridge was never injected into the remote page. */
+export function isCallAppUA(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return /CallApp\/\d/.test(navigator.userAgent)
+}
+
+let appBridgePromise: Promise<boolean> | null = null
+
+/**
+ * Make sure window.Capacitor (with native plugins) is available inside the
+ * app WebView, then resolve.
+ *
+ * App builds v1.6.0+ inject the Capacitor runtime natively into the
+ * callapp.in origin (document-start script — see MainActivity in the app
+ * repo), so this resolves immediately. OLDER installed builds never got the
+ * bridge on remote pages — for them we load /call-app-bridge.js (the official
+ * Capacitor runtime + plugin proxies, served by the site) which talks to
+ * the native side over the already-registered androidBridge channel.
+ *
+ * Resolves true when native plugins are callable. On the website (and if
+ * the load fails) it resolves false.
+ */
+export function ensureAppBridge(): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false)
+  if (cap()?.isNativePlatform?.()) {
+    ;(window as unknown as { __callAppBridgeReady?: boolean }).__callAppBridgeReady = true
+    return Promise.resolve(true)
+  }
+  if (!isCallAppUA()) return Promise.resolve(false)
+  if (appBridgePromise) return appBridgePromise
+  appBridgePromise = new Promise<boolean>((resolve) => {
+    const w = window as Window & typeof globalThis & { __callAppBridgeLoading?: boolean }
+    const done = () => {
+      const ok = !!cap()?.isNativePlatform?.()
+      ;(window as unknown as { __callAppBridgeReady?: boolean }).__callAppBridgeReady = ok
+      resolve(ok)
+    }
+    // someone already started the load — just wait for its ready event
+    if (w.__callAppBridgeLoading) {
+      window.addEventListener('call:appbridge-ready', done, { once: true })
+      return
+    }
+    w.__callAppBridgeLoading = true
+    const s = document.createElement('script')
+    s.src = '/call-app-bridge.js'
+    s.async = true
+    s.onload = done
+    s.onerror = () => resolve(false)
+    document.head.appendChild(s)
+  })
+  return appBridgePromise
+}
+
+/** A native plugin handle (typed loosely — the site defines its own types). */
+export function nativePlugin<T = Record<string, unknown>>(id: string): T | null {
+  const plugins = cap()?.Plugins as Record<string, T> | undefined
+  return plugins?.[id] ?? null
+}
+
+/* ------------------------------------------------------------------ */
 /* Capacitor bridge types (subset — the site runs inside the WebView)  */
 /* ------------------------------------------------------------------ */
 
@@ -157,6 +223,7 @@ export interface PushTapData {
 /** Payload from the notification tap that launched/resumed the app (or null). */
 export async function getNativeLaunchData(): Promise<PushTapData | null> {
   if (!isNativeApp()) return null
+  if (!cap()?.Plugins?.NativeAppBridge) await ensureAppBridge()
   const bridge = cap()?.Plugins?.NativeAppBridge
   if (!bridge?.getLaunchData) return null
   try {
@@ -170,16 +237,29 @@ export async function getNativeLaunchData(): Promise<PushTapData | null> {
 /** Live notification taps while the app is open/resumed. */
 export function onNativePushTap(cb: (data: PushTapData) => void): () => void {
   if (!isNativeApp()) return () => {}
-  const bridge = cap()?.Plugins?.NativeAppBridge
-  if (!bridge?.addListener) return () => {}
-  try {
-    const h = bridge.addListener('pushTap', (data) => cb((data as PushTapData) ?? {}))
-    return () => {
-      try {
-        h.remove()
-      } catch {}
+  const attach = (): (() => void) => {
+    const bridge = cap()?.Plugins?.NativeAppBridge
+    if (!bridge?.addListener) return () => {}
+    try {
+      const h = bridge.addListener('pushTap', (data) => cb((data as PushTapData) ?? {}))
+      return () => {
+        try {
+          h.remove()
+        } catch {}
+      }
+    } catch {
+      return () => {}
     }
-  } catch {
-    return () => {}
+  }
+  if (cap()?.Plugins?.NativeAppBridge) return attach()
+  // bridge fallback script may still be loading — attach once ready
+  let pending = true
+  void ensureAppBridge().then(() => {
+    if (!pending) return
+    pending = false
+    attach()
+  })
+  return () => {
+    pending = false
   }
 }

@@ -17,12 +17,12 @@
  *  - /api/* and cross-origin → untouched (never fake server data)
  * ============================================================ */
 
-const VERSION = 'call-offline-v1'
+const VERSION = 'call-offline-v2'
 const SHELL_CACHE = `${VERSION}-shell`
 const ASSET_CACHE = `${VERSION}-assets`
 const DOC_CACHE = `${VERSION}-docs`
 
-const KNOWN_ASSET_PREFIXES = ['/_next/static/', '/logo', '/gifts/', '/sounds/', '/favicon']
+const KNOWN_ASSET_PREFIXES = ['/_next/static/', '/logo', '/gifts/', '/sounds/', '/favicon', '/call-app-bridge.js']
 
 self.addEventListener('install', () => {
   self.skipWaiting()
@@ -52,6 +52,18 @@ self.addEventListener('activate', (event) => {
             }
           })
         )
+        // The site-served Capacitor bridge fallback MUST be cached — the
+        // app's native Google sign-in / contacts / push-tap depend on it,
+        // including relaunches while offline.
+        try {
+          const bridgeRes = await fetch('/call-app-bridge.js', { credentials: 'same-origin' })
+          if (bridgeRes && bridgeRes.ok) {
+            const variants = assetUrlVariants(new URL('/call-app-bridge.js', self.location.origin))
+            await Promise.all(variants.map((v) => assets.put(v, bridgeRes.clone())))
+          }
+        } catch (e) {
+          /* best-effort */
+        }
         // Extract every /_next/ asset referenced by the cached shell HTML and
         // cache those chunks too (they never pass through the SW otherwise).
         try {

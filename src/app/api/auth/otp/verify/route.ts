@@ -28,6 +28,12 @@ import { sendWelcomeToUser } from '@/lib/callapp/official'
  *    from the OTP row and the Google identity from the pending token. The
  *    response carries `{ ok, created, token, user }` so the client can
  *    `loginSuccess()` directly.
+ *
+ * 3) **Link mode** (mandatory phone verification): the pending token carries
+ *    a `linkUserId` — an EXISTING account (admin-provisioned, placeholder
+ *    phone) that was matched in /api/auth/google. We consume the OTP row,
+ *    attach the now-verified phone to that account (plus googleId/email if
+ *    still missing), and return `{ ok, linked, token, user }`.
  */
 export async function POST(req: Request) {
   try {
@@ -58,29 +64,56 @@ export async function POST(req: Request) {
       )
     }
 
-    // Race-safety: make sure no account exists yet for this phone (when
-    // completing Google signup) and no account exists for this googleId/email
-    // (someone could have completed signup in another tab).
+    // Race-safety checks for the Google flows.
     if (googlePending) {
       const phoneTaken = await db.user.findUnique({ where: { phone: normalized } })
-      if (phoneTaken) {
-        return NextResponse.json(
-          { error: 'This phone number is already linked to an account. Log in instead.' },
-          { status: 409 }
-        )
-      }
-      const idTaken =
-        (await db.user.findUnique({ where: { googleId: googlePending.googleId } })) ||
-        (googlePending.email
-          ? await db.user.findUnique({ where: { email: googlePending.email } })
-          : null)
-      if (idTaken) {
-        // The Google identity is already linked — return as a soft conflict;
-        // the client should just log in with Google again to get a session.
-        return NextResponse.json(
-          { error: 'This Google account already exists. Log in with Google to continue.' },
-          { status: 409 }
-        )
+
+      if (googlePending.linkUserId) {
+        // LINK MODE — the token refers to an existing account. The Google
+        // identity may (must) already exist on THAT user; the phone may
+        // only be claimed by that same user.
+        const linkUser = await db.user.findUnique({
+          where: { id: googlePending.linkUserId },
+        })
+        if (!linkUser || linkUser.googleId !== googlePending.googleId) {
+          return NextResponse.json(
+            { error: 'Your Google session expired. Please sign in with Google again.' },
+            { status: 401 }
+          )
+        }
+        if (linkUser.blocked) {
+          return NextResponse.json({ error: 'This account is blocked' }, { status: 403 })
+        }
+        if (phoneTaken && phoneTaken.id !== linkUser.id) {
+          return NextResponse.json(
+            {
+              error: 'This phone number is already linked to another account. Try a different number.',
+            },
+            { status: 409 }
+          )
+        }
+      } else {
+        // CREATE MODE — no account may exist for phone, googleId or email
+        // (someone could have completed signup in another tab).
+        if (phoneTaken) {
+          return NextResponse.json(
+            { error: 'This phone number is already linked to an account. Log in instead.' },
+            { status: 409 }
+          )
+        }
+        const idTaken =
+          (await db.user.findUnique({ where: { googleId: googlePending.googleId } })) ||
+          (googlePending.email
+            ? await db.user.findUnique({ where: { email: googlePending.email } })
+            : null)
+        if (idTaken) {
+          // The Google identity is already linked — return as a soft conflict;
+          // the client should just log in with Google again to get a session.
+          return NextResponse.json(
+            { error: 'This Google account already exists. Log in with Google to continue.' },
+            { status: 409 }
+          )
+        }
       }
     }
 
@@ -94,8 +127,45 @@ export async function POST(req: Request) {
         { status: 400 }
       )
     }
-    // Consume the OTP row in both modes — one code, one use.
+    // Consume the OTP row in all modes — one code, one use.
     await db.otp.update({ where: { id: otp.id }, data: { consumed: true } })
+
+    if (googlePending?.linkUserId) {
+      // LINK MODE — attach the verified phone to the existing account.
+      // googleId already matches (checked above); fill email/googleId only
+      // when still missing so we never clobber an existing identity.
+      const linkUser = await db.user.findUnique({
+        where: { id: googlePending.linkUserId },
+      })
+      if (!linkUser) {
+        return NextResponse.json(
+          { error: 'Your Google session expired. Please sign in with Google again.' },
+          { status: 401 }
+        )
+      }
+      const data: { phone: string; googleId?: string; email?: string } = {
+        phone: normalized,
+      }
+      if (!linkUser.googleId) data.googleId = googlePending.googleId
+      if (
+        !linkUser.email &&
+        googlePending.email &&
+        !(await db.user.findUnique({ where: { email: googlePending.email } }))
+      ) {
+        data.email = googlePending.email
+      }
+      const user = await db.user.update({ where: { id: linkUser.id }, data })
+      await ensureWallet(user.id)
+      return NextResponse.json({
+        ok: true,
+        linked: true,
+        verified: true,
+        phone: normalized,
+        verifiedAt: new Date().toISOString(),
+        token: signToken(user.id),
+        user: publicUser(user),
+      })
+    }
 
     if (googlePending) {
       const username = await generateUniqueUsername(googlePending.name || 'user')

@@ -43,6 +43,12 @@ export interface GooglePendingPayload {
   name: string
   emailVerified: boolean
   avatarUrl?: string | null
+  /** LINK MODE: when set, this token attaches a verified phone to an
+   * EXISTING user (matched by googleId/email in /api/auth/google but whose
+   * phone was never OTP-verified — e.g. admin-provisioned accounts with a
+   * placeholder number). /api/auth/otp/verify updates that user's phone
+   * instead of creating a new account. Signed server-side, never client-set. */
+  linkUserId?: string
   exp: number
 }
 
@@ -433,6 +439,19 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
 }
 
 /* ---------------- misc ---------------- */
+
+/** True for admin/officer-provisioned placeholder numbers ("0000000002",
+ * OFFICIAL_PHONE "0000000000", …) that were never OTP-verified by their
+ * owner. Google logins for these accounts are forced through the
+ * add-and-verify-phone step before they get a session.
+ *
+ * Pattern: 4+ leading zeros. A real E.164 phone (what normalizePhone /
+ * OTP verification produce) can NEVER start with 0, so this can't false-
+ * positive on a genuinely verified number. */
+export function isPlaceholderPhone(phone: string | null | undefined): boolean {
+  if (!phone) return true
+  return /^0{4,}/.test(phone)
+}
 
 /** Normalize a phone number to bare digits (min 7, max 15). */
 export function normalizePhone(raw: string): string | null {

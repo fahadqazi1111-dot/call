@@ -146,7 +146,10 @@ export const api = {
     request<{
       ok: boolean
       verified?: boolean
+      /** Google signup completed — new account was created */
       created?: boolean
+      /** Google link-mode — verified phone attached to existing account */
+      linked?: boolean
       phone?: string
       verifiedAt?: string
       token?: string
@@ -250,6 +253,9 @@ export const api = {
       token?: string
       user?: Me
       googlePending?: boolean
+      /** true when an EXISTING account (never-verified placeholder phone)
+       *  must add & verify a real phone before login completes */
+      linkMode?: boolean
       googlePendingToken?: string
       googleInfo?: { name: string; email: string; avatarUrl?: string | null }
     }>('/api/auth/google', {

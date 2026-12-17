@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import { api, setToken } from '@/lib/callapp/api'
 import { useApp } from '@/lib/callapp/store'
+import { ensureAppBridge, isCallAppUA } from '@/lib/callapp/native'
 
 type Step = 'start' | 'otp' | 'forgot' | 'reset' | 'google' | 'google_phone' | 'google_otp'
 type Mode = 'login' | 'signup'
@@ -296,6 +297,9 @@ export function AuthScreen() {
   // number + OTP must still be collected BEFORE the account is created.
   const [googlePendingToken, setGooglePendingToken] = useState('')
   const [googleInfo, setGoogleInfo] = useState<GoogleInfo | undefined>(undefined)
+  /** link mode = an EXISTING account (admin-provisioned, placeholder phone)
+   *  must add & verify a real phone before Google login completes. */
+  const [googleLinkMode, setGoogleLinkMode] = useState(false)
   const [googlePhone, setGooglePhone] = useState('')
   const [googleCode, setGoogleCode] = useState('')
   const [googleDevCode, setGoogleDevCode] = useState('')
@@ -606,9 +610,12 @@ export function AuthScreen() {
         const res = await api.googleSignIn(credential)
         if (res.googlePending) {
           // New Google user — needs phone OTP before account creation.
+          // (linkMode: existing account with a never-verified placeholder
+          // phone — needs phone OTP before LOGIN completes.)
           // Stash the signed pending token + Google profile, route to phone step.
           setGooglePendingToken(res.googlePendingToken || '')
           setGoogleInfo(res.googleInfo)
+          setGoogleLinkMode(Boolean(res.linkMode))
           setGooglePhone('')
           setGoogleCode('')
           setGoogleDevCode('')
@@ -681,7 +688,9 @@ export function AuthScreen() {
     setError('')
     try {
       const res = await api.verifyPhoneOtp(googleFullPhone(), googleCode, googlePendingToken)
-      if (res.created && res.token && res.user) {
+      if ((res.created || res.linked) && res.token && res.user) {
+        // created → brand-new account; linked → existing account that just
+        // attached its first verified phone. Either way: session starts now.
         loginSuccess(res.token, res.user)
       } else if (res.verified) {
         // Verified but no account created — shouldn't happen here, but guard.
@@ -699,6 +708,7 @@ export function AuthScreen() {
   const cancelGoogleSignup = () => {
     setGooglePendingToken('')
     setGoogleInfo(undefined)
+    setGoogleLinkMode(false)
     setGooglePhone('')
     setGoogleCode('')
     setGoogleDevCode('')
@@ -732,7 +742,7 @@ export function AuthScreen() {
         }
       ).Capacitor
       const plugin = Cap?.Plugins?.NativeGoogleSignIn
-      if (!plugin) throw new Error('Native Google sign-in is unavailable in this app version.')
+      if (!plugin) throw new Error('Google sign-in is not available in this app version. Please update the CALL app to the latest version.')
       const res = await plugin.signIn({ serverClientId: nativeGoogleClientId })
       if (!res?.idToken) throw new Error('Google did not return a sign-in token.')
       await onGoogleCredential(res.idToken)
@@ -755,12 +765,29 @@ export function AuthScreen() {
           }
           return
         }
-        // Native app? — GIS script/button skip, native picker button render hoga
+        // CALL app (Capacitor WebView) — NEVER the web GIS flow inside the
+        // app: the Google popup redirects to accounts.google.com which the
+        // WebView opens in the SYSTEM BROWSER, leaving the app stuck on a
+        // blank screen. Always the native account picker instead.
+        // ensureAppBridge(): v1.6.0+ builds have the bridge injected
+        // natively; older installs load the site-served runtime fallback.
+        await ensureAppBridge()
         const Cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
         if (Cap?.isNativePlatform?.()) {
           if (!cancelled) setNativeGoogleClientId(String(cfg.googleClientId || ''))
           return
         }
+        if (isCallAppUA()) {
+          // In the app but the native bridge could not load (very old
+          // build) — a clear update hint beats a broken browser redirect.
+          if (!cancelled) {
+            setError(
+              'Google sign-in needs the latest version of the CALL app. Please update the app, or continue with your phone number.'
+            )
+          }
+          return
+        }
+        // Website — Google Identity Services button
         await new Promise<void>((resolve, reject) => {
           if ((window as GsiWindow).google?.accounts?.id) return resolve()
           const s = document.createElement('script')
@@ -821,10 +848,15 @@ export function AuthScreen() {
     if (step === 'google')
       return { t: 'Continue with Google', s: 'A unique username is created from your Google name automatically.' }
     if (step === 'google_phone')
-      return {
-        t: 'Verify your phone',
-        s: 'Finishing your Google sign-up — enter your phone to receive a code.',
-      }
+      return googleLinkMode
+        ? {
+            t: 'Verify your phone',
+            s: 'Add a phone number to finish signing in with Google.',
+          }
+        : {
+            t: 'Verify your phone',
+            s: 'Finishing your Google sign-up — enter your phone to receive a code.',
+          }
     if (step === 'google_otp')
       return {
         t: 'Enter the code',
@@ -1533,7 +1565,10 @@ export function AuthScreen() {
                 )}
 
                 <FieldLabel>
-                  Phone number <span className="font-normal text-cmut">(required to finish sign-up)</span>
+                  Phone number{' '}
+                  <span className="font-normal text-cmut">
+                    (required to finish {googleLinkMode ? 'signing in' : 'sign-up'})
+                  </span>
                 </FieldLabel>
                 <PhoneField
                   country={country}
@@ -1546,8 +1581,9 @@ export function AuthScreen() {
                   }}
                 />
                 <p className="mt-1.5 text-[11.5px] leading-4 text-[#9AA8C7]">
-                  We never create an account from Google alone — your phone proves you&apos;re real and lets
-                  contacts find you.
+                  {googleLinkMode
+                    ? 'Your account needs a verified phone number. We send a code to confirm the number is yours.'
+                    : "We never create an account from Google alone — your phone proves you're real and lets contacts find you."}
                 </p>
 
                 <button
@@ -1592,7 +1628,14 @@ export function AuthScreen() {
                   disabled={busy || googleCode.length < 6}
                   onClick={() => void verifyGooglePhoneCode()}
                 >
-                  <ShieldCheck size={18} /> {busy ? 'Creating account…' : 'Verify & create account'}
+                  <ShieldCheck size={18} />{' '}
+                  {busy
+                    ? googleLinkMode
+                      ? 'Verifying…'
+                      : 'Creating account…'
+                    : googleLinkMode
+                      ? 'Verify & continue'
+                      : 'Verify & create account'}
                 </button>
                 <div className="mt-4 text-center text-sm text-cmut">
                   {googleResendIn > 0 ? (

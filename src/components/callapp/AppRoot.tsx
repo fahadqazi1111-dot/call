@@ -14,7 +14,7 @@ import {
 } from '@/lib/callapp/firebaseClient'
 import { Toaster, toast } from 'sonner'
 import { useUrlRouter } from '@/lib/callapp/urlRouter'
-import { attachNetListener, getNativeLaunchData, isNativeApp, onNativePushTap, probeReachable, registerOfflineServiceWorker } from '@/lib/callapp/native'
+import { attachNetListener, ensureAppBridge, getNativeLaunchData, isNativeApp, onNativePushTap, probeReachable, registerOfflineServiceWorker } from '@/lib/callapp/native'
 import { OfflineBanner } from './OfflineBanner'
 import { SplashScreen } from './SplashScreen'
 import { OnboardingScreen } from './OnboardingScreen'
@@ -117,7 +117,9 @@ function NativeRuntime() {
   const me = useApp((s) => s.me)
   useEffect(() => {
     if (!isNativeApp()) return
-    void registerOfflineServiceWorker()
+    // Kick off the app-bridge loader early (old app builds load the
+    // site-served runtime fallback; new builds resolve instantly).
+    void ensureAppBridge()
     if (!me) return
     // live connectivity → store.offline (drives the banner + the outbox)
     const off = attachNetListener((online) => {
@@ -125,6 +127,7 @@ function NativeRuntime() {
     })
     // WebView freeze on Android/iOS can swallow window.online — probe when the
     // app comes back to the foreground and resync if the net is truly back.
+    void registerOfflineServiceWorker()
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return
       void probeReachable(4500).then((ok) => {
@@ -207,6 +210,9 @@ export function AppRoot() {
     const run = async () => {
       try {
         // Native app bridge — WebView push (service worker) doesn't work.
+        // ensureAppBridge: old app builds load the site-served runtime
+        // first; new builds already have it injected natively.
+        await ensureAppBridge()
         const Cap = (window as unknown as {
           Capacitor?: {
             isNativePlatform?: () => boolean

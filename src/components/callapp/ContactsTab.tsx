@@ -31,6 +31,7 @@ import { toast } from 'sonner'
 import { api } from '@/lib/callapp/api'
 import { shareInvite } from '@/lib/callapp/invite'
 import { parseContactsSource, parseContactFile, type ParsedContact } from '@/lib/callapp/importContacts'
+import { ensureAppBridge, isCallAppUA, nativePlugin } from '@/lib/callapp/native'
 
 interface PickerContact {
   name: string[]
@@ -42,6 +43,19 @@ type ContactsPicker = { select: (props: string[], opts?: { multiple?: boolean })
 const pickerSupported = (): boolean => {
   const nav = navigator as Navigator & { contacts?: ContactsPicker }
   return typeof nav.contacts?.select === 'function'
+}
+
+/** Native contacts plugin (CALL app only) — reads the real device phonebook
+ *  after the Android/iOS system permission prompt. Shape matches the
+ *  plugin's getContacts(): { contacts: [{ name, phone }], count }. */
+interface NativeContactsPlugin {
+  getContacts: () => Promise<{ contacts: { name: string; phone: string }[]; count: number }>
+  hasPermission?: () => Promise<{ granted: boolean }>
+}
+
+const nativeContacts = (): NativeContactsPlugin | null => {
+  if (!isCallAppUA()) return null
+  return nativePlugin<NativeContactsPlugin>('NativeContacts')
 }
 
 /** A row returned by GET /api/users/search (registered CALL users only). */
@@ -259,12 +273,56 @@ export function ContactsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desk
 
   /**
    * The actual access step, shown after the user taps "Allow".
+   * CALL app (Capacitor): the NATIVE plugin — real Android/iOS system
+   *   permission prompt, then the full device phonebook is read and
+   *   synced (same as WhatsApp).
    * Chrome Android: the browser's own native permission + picker UI.
    * Everywhere else: the universal import dialog (.vcf / CSV / paste).
    */
   const runAccess = async () => {
     rememberAsked()
     setShowPerm(false)
+
+    // ---- CALL app: native phonebook (READ_CONTACTS system prompt) ----
+    if (isCallAppUA()) {
+      setPermBusy(true)
+      try {
+        await ensureAppBridge()
+        const plugin = nativeContacts()
+        if (!plugin) throw new Error('update-app')
+        const res = await plugin.getContacts()
+        const mapped = (res.contacts || [])
+          .filter((c) => c.phone && c.phone.replace(/\D/g, '').length >= 5)
+          .map((c) => ({ name: c.name || '', phone: c.phone }))
+        setBusy(true)
+        const sync = await syncDeviceContacts(mapped)
+        if (sync) {
+          toast.success(
+            sync.matched > 0
+              ? `${sync.matched} friend${sync.matched > 1 ? 's' : ''} already on CALL out of ${sync.saved} contacts`
+              : `Synced ${sync.saved} contacts — none on CALL yet, send invites below`
+          )
+        }
+      } catch (e) {
+        const msg = String((e as Error)?.message || '')
+        if (msg === 'permission-denied') {
+          toast.error('Contact access was denied. Allow it from phone Settings → CALL → Permissions, then try again.')
+        } else if (msg === 'update-app' || /unable to find plugin|not (?:yet )?implemented|unimplemented/i.test(msg)) {
+          // old app build: the NativeContacts plugin isn't in the binary yet
+          toast.error('Contact sync needs the latest CALL app version — you can still import a file instead.')
+        } else {
+          toast.error('Could not read contacts — you can import a file instead')
+        }
+        setShowImport(true)
+        setImportTab('file')
+      } finally {
+        setPermBusy(false)
+        setBusy(false)
+      }
+      return
+    }
+
+    // ---- Website: Chrome contact picker, else import dialog ----
     if (!canPick) {
       setShowImport(true)
       setImportTab('file')

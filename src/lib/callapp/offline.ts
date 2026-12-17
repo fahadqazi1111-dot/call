@@ -26,11 +26,16 @@ const KV = 'kv'
 const MSGS = 'messages'
 const OUTBOX = 'outbox'
 
-/** True when running inside the CALL Android/iOS app (Capacitor WebView). */
+/** True when running inside the CALL Android/iOS app (Capacitor WebView).
+ *  Checks the Capacitor bridge AND the app user agent — the UA stays
+ *  reliable even in old app builds / while the site-served bridge
+ *  fallback (/call-app-bridge.js) is still loading. */
 export function isNativeApp(): boolean {
   if (typeof window === 'undefined') return false
   const Cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
-  return !!Cap?.isNativePlatform?.()
+  if (Cap?.isNativePlatform?.()) return true
+  if (typeof navigator === 'undefined') return false
+  return /CallApp\/\d/.test(navigator.userAgent)
 }
 
 /* ------------------------------------------------------------------ */
