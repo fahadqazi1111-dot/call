@@ -423,11 +423,11 @@ export function ContactsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desk
       <header
         className={`flex items-center gap-2.5 ${desk ? 'border-b border-cline px-4 pb-3 pt-5' : 'px-5 pt-[max(env(safe-area-inset-top),16px)]'}`}
       >
-        <h1 className={`flex-1 font-extrabold tracking-tight text-cink ${desk ? 'text-[26px]' : 'text-[32px]'}`}>
+        <h1 className={`flex-1 font-extrabold tracking-tight text-cink ${desk ? 'text-[26px]' : 'text-[30px]'}`}>
           Contacts
         </h1>
         <button
-          className={`flex items-center justify-center rounded-full bg-cbrand text-white transition hover:bg-cbrand-deep ${
+          className={`flex items-center justify-center rounded-full bg-cbrand text-white shadow-[0_6px_16px_-6px_rgba(47,91,234,0.55)] transition hover:bg-cbrand-deep active:scale-95 ${
             desk ? 'h-10 w-10' : 'h-11 w-11'
           }`}
           aria-label="New contact"
@@ -438,8 +438,8 @@ export function ContactsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desk
       </header>
 
       <div
-        className={`flex h-[46px] items-center gap-2.5 rounded-[14px] bg-[#F0F3FA] px-3.5 text-[#7A8499] ${
-          desk ? 'mx-4 mt-4' : 'mx-6 mt-4'
+        className={`flex h-12 items-center gap-2.5 rounded-2xl border border-transparent bg-[#F0F3FA] px-3.5 text-[#7A8499] transition-all focus-within:border-cbrand/25 focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(47,91,234,0.08)] ${
+          desk ? 'mx-4 mt-4' : 'mx-5 mt-3'
         }`}
       >
         <Search size={19} className="flex-none" />
@@ -452,9 +452,9 @@ export function ContactsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desk
       </div>
 
       <div className={`app-scroll mt-2 flex-1 overflow-y-auto ${desk ? 'desk-scroll pb-4' : 'pb-[calc(84px+max(env(safe-area-inset-bottom),12px))]'}`}>
-        <div className="px-4 py-2">
+        <div className={`py-2 ${desk ? 'px-4' : 'px-5'}`}>
           <button
-            className="flex w-full items-center gap-3.5 rounded-2xl p-2.5 text-left transition-colors hover:bg-cbg"
+            className="flex w-full items-center gap-3.5 rounded-2xl p-2.5 text-left transition-all hover:bg-cbg active:scale-[0.99]"
             onClick={startSyncFlow}
             disabled={busy || permBusy}
           >
@@ -479,7 +479,7 @@ export function ContactsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desk
             </div>
           </button>
           <button
-            className="flex w-full items-center gap-3.5 rounded-2xl p-2.5 text-left transition-colors hover:bg-cbg"
+            className="flex w-full items-center gap-3.5 rounded-2xl p-2.5 text-left transition-all hover:bg-cbg active:scale-[0.99]"
             onClick={() => setShowAdd(true)}
           >
             <span className="flex h-[52px] w-[52px] flex-none items-center justify-center rounded-full bg-csoft text-cbrand">
@@ -491,7 +491,7 @@ export function ContactsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desk
             </div>
           </button>
           <button
-            className="flex w-full items-center gap-3.5 rounded-2xl p-2.5 text-left transition-colors hover:bg-cbg"
+            className="flex w-full items-center gap-3.5 rounded-2xl p-2.5 text-left transition-all hover:bg-cbg active:scale-[0.99]"
             onClick={openSearch}
           >
             <span className="flex h-[52px] w-[52px] flex-none items-center justify-center rounded-full bg-csoft text-cbrand">
@@ -503,7 +503,7 @@ export function ContactsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desk
             </div>
           </button>
           <button
-            className="flex w-full items-center gap-3.5 rounded-2xl p-2.5 text-left transition-colors hover:bg-cbg"
+            className="flex w-full items-center gap-3.5 rounded-2xl p-2.5 text-left transition-all hover:bg-cbg active:scale-[0.99]"
             onClick={() => void shareInvite()}
           >
             <span className="flex h-[52px] w-[52px] flex-none items-center justify-center rounded-full bg-csoft text-cgreen">
@@ -518,7 +518,7 @@ export function ContactsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desk
 
         {groups.length === 0 ? (
           <div className="flex flex-col items-center pt-12 text-center">
-            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-csoft text-cbrand">
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-csoft text-cbrand ring-1 ring-cbrand/10 shadow-[0_14px_34px_-16px_rgba(47,91,234,0.4)]">
               <Users size={34} />
             </div>
             <p className="mt-5 text-lg font-bold text-cink">No contacts yet</p>
@@ -543,11 +543,11 @@ export function ContactsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desk
         ) : (
           groups.map(([letter, arr]) => (
             <div key={letter}>
-              <div className={`pb-1 pt-3 text-xs font-bold text-cbrand ${desk ? 'px-4' : 'px-6'}`}>{letter}</div>
+              <div className={`pb-1 pt-3 text-xs font-bold text-cbrand ${desk ? 'px-4' : 'px-5'}`}>{letter}</div>
               {arr.map((c) => (
                 <div
                   key={c.id}
-                  className={`relative flex items-center gap-3 py-2.5 transition-colors hover:bg-cbg ${desk ? 'px-4' : 'px-6'}`}
+                  className={`relative flex items-center gap-3 py-2.5 transition-colors hover:bg-cbg active:bg-cbg ${desk ? 'px-4' : 'px-5'}`}
                 >
                   {c.user?.isOfficial ? (
                     <OfficialAvatar size={desk ? 42 : 46} online={online[c.user.id]} />
@@ -583,21 +583,21 @@ export function ContactsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desk
                   {c.user ? (
                     <>
                       <button
-                        className="flex h-10 w-10 items-center justify-center rounded-full text-cbrand hover:bg-csoft"
+                        className="flex h-10 w-10 items-center justify-center rounded-full text-cbrand transition hover:bg-csoft active:scale-90"
                         aria-label={`Message ${c.user.name}`}
                         onClick={() => messageUser(c.user!.id)}
                       >
                         <MessageCircle size={20} />
                       </button>
                       <button
-                        className="flex h-10 w-10 items-center justify-center rounded-full text-cbrand hover:bg-csoft"
+                        className="flex h-10 w-10 items-center justify-center rounded-full text-cbrand transition hover:bg-csoft active:scale-90"
                         aria-label={`Voice call ${c.user.name}`}
                         onClick={() => startCall(c.user!, 'voice')}
                       >
                         <Phone size={19} />
                       </button>
                       <button
-                        className="flex h-10 w-10 items-center justify-center rounded-full text-cbrand hover:bg-csoft"
+                        className="flex h-10 w-10 items-center justify-center rounded-full text-cbrand transition hover:bg-csoft active:scale-90"
                         aria-label={`Video call ${c.user.name}`}
                         onClick={() => startCall(c.user!, 'video')}
                       >
@@ -630,7 +630,7 @@ export function ContactsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desk
                     {menuId === c.id && (
                       <div
                         role="menu"
-                        className="absolute right-0 top-9 z-30 min-w-[180px] overflow-hidden rounded-[14px] border border-cline bg-white shadow-xl"
+                        className="absolute right-0 top-9 z-30 min-w-[180px] overflow-hidden rounded-[14px] border border-cline bg-white shadow-[0_16px_40px_-12px_rgba(14,23,38,0.25)] ring-1 ring-[#0e1726]/[0.03]"
                       >
                         <button
                           role="menuitem"
@@ -652,7 +652,7 @@ export function ContactsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desk
           ))
         )}
 
-        <p className={`pt-4 text-center text-xs text-[#9AA8C7] ${desk ? 'px-4' : 'px-6'}`}>
+        <p className={`pt-4 text-center text-xs text-[#9AA8C7] ${desk ? 'px-4' : 'px-5'}`}>
           {registeredCount} of {contacts.length} contacts are on CALL
         </p>
       </div>

@@ -175,7 +175,7 @@ export function WalletScreen({ onClose }: { onClose: () => void }) {
             <button
               onClick={onClose}
               aria-label="Close wallet"
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-csoft text-cink transition hover:bg-[#E4E9F5]"
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-csoft text-cink shadow-[0_2px_8px_rgba(14,23,38,0.06)] transition hover:bg-[#E4E9F5] active:scale-95"
             >
               <X size={19} />
             </button>
@@ -198,28 +198,28 @@ export function WalletScreen({ onClose }: { onClose: () => void }) {
             <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.14em] text-white/75">
               <WalletIcon size={14} /> Available balance
             </div>
-            <div className="mt-1.5 text-[38px] font-extrabold leading-none tracking-tight">
+            <div className="mt-1.5 text-[38px] font-extrabold leading-none tracking-tight tabular-nums">
               {money(wallet?.available ?? 0, walletCurrency)}
             </div>
             <div className="mt-4 grid grid-cols-3 gap-2 text-center">
               <div className="rounded-2xl bg-white/12 px-2 py-2.5 ring-1 ring-white/15">
                 <Lock size={13} className="mx-auto text-white/70" />
-                <div className="mt-1 text-[15px] font-bold">{money(wallet?.reserved ?? 0, walletCurrency)}</div>
+                <div className="mt-1 text-[15px] font-bold tabular-nums">{money(wallet?.reserved ?? 0, walletCurrency)}</div>
                 <div className="text-[10px] font-semibold text-white/70">Reserved</div>
               </div>
               <div className="rounded-2xl bg-white/12 px-2 py-2.5 ring-1 ring-white/15">
                 <TrendingUp size={13} className="mx-auto text-white/70" />
-                <div className="mt-1 text-[15px] font-bold">{money(wallet?.totalEarned ?? 0, walletCurrency)}</div>
+                <div className="mt-1 text-[15px] font-bold tabular-nums">{money(wallet?.totalEarned ?? 0, walletCurrency)}</div>
                 <div className="text-[10px] font-semibold text-white/70">Lifetime earned</div>
               </div>
               <div className="rounded-2xl bg-white/12 px-2 py-2.5 ring-1 ring-white/15">
                 <ArrowUpRight size={13} className="mx-auto text-white/70" />
-                <div className="mt-1 text-[15px] font-bold">{money(wallet?.totalWithdrawn ?? 0, walletCurrency)}</div>
+                <div className="mt-1 text-[15px] font-bold tabular-nums">{money(wallet?.totalWithdrawn ?? 0, walletCurrency)}</div>
                 <div className="text-[10px] font-semibold text-white/70">Withdrawn</div>
               </div>
             </div>
             <button
-              className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-[16px] bg-white text-[14px] font-extrabold text-cbrand shadow-lg transition active:scale-[.98]"
+              className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-[16px] bg-white text-[14px] font-extrabold text-cbrand shadow-lg transition active:scale-[.98] hover:brightness-[1.02]"
               onClick={() => setTab('withdraw')}
             >
               <Landmark size={16} /> Withdraw via bank transfer
@@ -245,7 +245,7 @@ export function WalletScreen({ onClose }: { onClose: () => void }) {
                   <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-amber-700">
                     Coins
                   </div>
-                  <div className="text-[26px] font-extrabold leading-none tracking-tight text-cink">
+                  <div className="text-[26px] font-extrabold leading-none tracking-tight text-cink tabular-nums">
                     {(coinWallet?.coins ?? 0).toLocaleString()}
                   </div>
                   <div className="mt-0.5 text-[11px] font-semibold text-cmut">

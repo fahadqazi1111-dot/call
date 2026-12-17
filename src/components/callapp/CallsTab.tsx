@@ -45,7 +45,7 @@ export function CallsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
 
   const searchNode = (
     <div
-      className={`flex h-[46px] items-center gap-2.5 rounded-[14px] bg-[#F0F3FA] px-3.5 text-[#7A8499] ${
+      className={`flex h-12 items-center gap-2.5 rounded-2xl border border-transparent bg-[#F0F3FA] px-3.5 text-[#7A8499] transition-all focus-within:border-cbrand/25 focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(47,91,234,0.08)] ${
         desk ? 'mx-4 mt-4' : 'mx-5 mt-3'
       }`}
     >
@@ -85,7 +85,7 @@ export function CallsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
     <>
       {list.length === 0 ? (
         <div className="flex flex-col items-center px-6 py-16 text-center">
-          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-csoft text-cbrand">
+          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-csoft text-cbrand ring-1 ring-cbrand/10 shadow-[0_14px_34px_-16px_rgba(47,91,234,0.4)]">
             <Phone size={32} />
           </div>
           <p className="mt-5 text-lg font-bold text-cink">No {filter === 'missed' ? 'missed ' : ''}calls yet</p>
@@ -98,7 +98,7 @@ export function CallsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
           const Icon = StatusIcon(c)
           const isVideo = c.type === 'video'
           return (
-            <div key={c.id} className={`flex items-center gap-3.5 py-3 transition-colors hover:bg-cbg ${desk ? 'px-5' : 'px-5'}`}>
+            <div key={c.id} className={`flex items-center gap-3.5 py-3 transition-colors hover:bg-cbg active:bg-cbg ${desk ? 'px-5' : 'px-5'}`}>
               <Avatar name={c.peer.name} avatarKey={c.peer.avatarKey} size={desk ? 46 : 52} src={c.peer.avatarUrl} />
               <button
                 className="min-w-0 flex-1 text-left"
@@ -108,20 +108,20 @@ export function CallsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
                 <div className={`text-[16px] font-bold ${c.missed ? 'text-cred' : 'text-cink'}`}>{c.peer.name}</div>
                 <div className={`mt-0.5 flex items-center gap-1.5 text-sm ${c.missed ? 'text-cred' : 'text-[#4A5568]'}`}>
                   <Icon size={15} className="flex-none" />
-                  <span className="truncate">
+                  <span className="truncate tabular-nums">
                     {isVideo ? 'Video' : 'Voice'} · {callStatusText(c)} · {fmtChatListTime(c.startedAt)}
                   </span>
                 </div>
               </button>
               <button
-                className="flex h-11 w-11 flex-none items-center justify-center rounded-full text-cbrand hover:bg-csoft"
+                className="flex h-11 w-11 flex-none items-center justify-center rounded-full text-cbrand transition hover:bg-csoft active:scale-90"
                 aria-label={`Voice call ${c.peer.name}`}
                 onClick={() => startCall(c.peer, 'voice')}
               >
                 <Phone size={22} />
               </button>
               <button
-                className="flex h-11 w-11 flex-none items-center justify-center rounded-full text-cbrand hover:bg-csoft"
+                className="flex h-11 w-11 flex-none items-center justify-center rounded-full text-cbrand transition hover:bg-csoft active:scale-90"
                 aria-label={`Video call ${c.peer.name}`}
                 onClick={() => startCall(c.peer, 'video')}
               >
@@ -136,10 +136,10 @@ export function CallsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
 
   const newCallRow = (
     <button
-      className={`flex w-full items-center gap-3.5 text-left transition-colors hover:bg-cbg ${desk ? 'px-5' : 'px-5'} py-3`}
+      className={`flex w-full items-center gap-3.5 text-left transition-all hover:bg-cbg active:bg-cbg ${desk ? 'px-5' : 'px-5'} py-3`}
       onClick={() => setTab('contacts')}
     >
-      <span className="flex h-[52px] w-[52px] flex-none items-center justify-center rounded-full bg-cbrand text-white">
+      <span className="flex h-[52px] w-[52px] flex-none items-center justify-center rounded-full bg-cbrand text-white shadow-[0_8px_18px_-8px_rgba(47,91,234,0.6)]">
         <Users size={24} />
       </span>
       <div>
@@ -154,29 +154,29 @@ export function CallsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
   const conferenceRow = (
     <div className={`flex items-stretch gap-3 pt-1 ${desk ? 'px-5' : 'px-5'} pb-1`}>
       <button
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-[18px] bg-csoft p-3.5 text-left transition-transform active:scale-[0.98]"
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-[20px] border border-cline bg-white p-3.5 text-left shadow-[0_1px_3px_rgba(14,23,38,0.05)] transition-all hover:shadow-[0_10px_26px_-14px_rgba(14,23,38,0.2)] active:scale-[0.98]"
         onClick={() => openConferenceComposer('voice')}
         aria-label="Start a group voice call"
       >
-        <span className="flex h-[44px] w-[44px] flex-none items-center justify-center rounded-full bg-cbrand text-white">
+        <span className="flex h-[44px] w-[44px] flex-none items-center justify-center rounded-full bg-cbrand text-white shadow-[0_6px_14px_-6px_rgba(47,91,234,0.55)]">
           <Phone size={20} />
         </span>
         <div className="min-w-0">
           <div className="text-[14.5px] font-bold text-cink">Group voice call</div>
-          <div className="mt-0.5 text-[12px] text-[#4A5568]">Up to {confMax} people</div>
+          <div className="mt-0.5 text-[12px] text-[#4A5568] tabular-nums">Up to {confMax} people</div>
         </div>
       </button>
       <button
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-[18px] bg-csoft p-3.5 text-left transition-transform active:scale-[0.98]"
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-[20px] border border-cline bg-white p-3.5 text-left shadow-[0_1px_3px_rgba(14,23,38,0.05)] transition-all hover:shadow-[0_10px_26px_-14px_rgba(14,23,38,0.2)] active:scale-[0.98]"
         onClick={() => openConferenceComposer('video')}
         aria-label="Start a group video call"
       >
-        <span className="flex h-[44px] w-[44px] flex-none items-center justify-center rounded-full bg-gradient-to-r from-cbrand to-[#7B3FE4] text-white">
+        <span className="flex h-[44px] w-[44px] flex-none items-center justify-center rounded-full bg-gradient-to-br from-cbrand to-cbrand-light text-white shadow-[0_6px_14px_-6px_rgba(47,91,234,0.55)]">
           <Video size={20} />
         </span>
         <div className="min-w-0">
           <div className="text-[14.5px] font-bold text-cink">Group video call</div>
-          <div className="mt-0.5 text-[12px] text-[#4A5568]">Up to {confMax} people</div>
+          <div className="mt-0.5 text-[12px] text-[#4A5568] tabular-nums">Up to {confMax} people</div>
         </div>
       </button>
     </div>

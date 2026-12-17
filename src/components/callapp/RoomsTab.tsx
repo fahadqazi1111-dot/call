@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { motion } from 'framer-motion'
 import { Plus, Radio, Users, Lock, Mic, Loader2, Trophy } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/callapp/api'
@@ -72,14 +73,14 @@ export function RoomsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
       <header className={`flex items-center gap-2.5 ${desk ? 'border-b border-cline px-5 pb-3 pt-5' : 'px-5 pt-[max(env(safe-area-inset-top),16px)]'}`}>
         <h1 className={`flex-1 font-extrabold tracking-tight text-cink ${desk ? 'text-[26px]' : 'text-[30px]'}`}>Voice Rooms</h1>
         <button
-          className="flex h-10 items-center gap-1.5 rounded-full bg-cbg px-3 text-[12px] font-bold text-cmut hover:text-cbrand"
+          className="flex h-11 items-center gap-1.5 rounded-full bg-cbg px-3.5 text-[12px] font-bold text-cmut transition hover:bg-csoft hover:text-cbrand active:scale-[0.97]"
           onClick={() => setShowHistory(true)}
           title="My battle history"
         >
           <Trophy size={15} /> History
         </button>
         <button
-          className="flex h-11 w-11 items-center justify-center rounded-full bg-cbrand text-white"
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-cbrand text-white shadow-[0_6px_16px_-6px_rgba(47,91,234,0.55)] transition hover:bg-cbrand-deep active:scale-95"
           aria-label="Create room"
           onClick={() => setShowCreate(true)}
         >
@@ -95,23 +96,26 @@ export function RoomsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
           </div>
         ) : rooms.length === 0 ? (
           <div className="flex flex-col items-center px-6 py-16 text-center">
-            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-csoft text-cbrand">
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-csoft text-cbrand ring-1 ring-cbrand/10 shadow-[0_14px_34px_-16px_rgba(47,91,234,0.4)]">
               <Radio size={34} />
             </div>
             <p className="mt-5 text-lg font-bold text-cink">No live rooms</p>
             <p className="mt-1 text-sm text-cmut">
               Create a free room and talk with friends, or host a paid room and earn real money from entries.
             </p>
-            <button className="mt-5 rounded-full bg-brand-grad px-6 py-3 text-sm font-semibold text-white" onClick={() => setShowCreate(true)}>
+            <button className="mt-5 rounded-full bg-brand-grad px-6 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_-8px_rgba(47,91,234,0.55)] transition hover:brightness-105 active:scale-[0.98]" onClick={() => setShowCreate(true)}>
               Create a room
             </button>
           </div>
         ) : (
-          <div className={`grid gap-3 ${desk ? 'grid-cols-1 px-4 pt-3' : 'grid-cols-1 px-5 pt-2'}`}>
-            {rooms.map((r) => (
-              <button
+          <div className={`grid gap-3 ${desk ? 'grid-cols-1 px-4 pt-3' : 'grid-cols-1 px-5 pt-3'}`}>
+            {rooms.map((r, i) => (
+              <motion.button
                 key={r.id}
-                className="flex items-center gap-3.5 rounded-[18px] border border-cline bg-white p-3.5 text-left transition hover:border-cbrand hover:shadow-md"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24, ease: 'easeOut', delay: Math.min(i * 0.03, 0.18) }}
+                className="group flex items-center gap-3.5 rounded-[20px] border border-cline bg-white p-3.5 text-left shadow-[0_1px_3px_rgba(14,23,38,0.05)] ring-1 ring-[#0e1726]/[0.02] transition-all hover:border-cbrand/40 hover:shadow-[0_14px_34px_-14px_rgba(14,23,38,0.22)] active:scale-[0.99]"
                 onClick={() => void openRoom(r)}
               >
                 <Avatar name={r.host.name} avatarKey={r.host.avatarKey} size={46} src={r.host.avatarUrl} />
@@ -125,14 +129,14 @@ export function RoomsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
                     )}
                   </div>
                   <div className="truncate text-[12px] text-cmut">by {r.host.name}</div>
-                  <div className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-cbrand">
+                  <div className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-cbrand tabular-nums">
                     <Users size={12} /> {r.participants} in room
                   </div>
                 </div>
-                <span className="flex h-9 items-center gap-1 rounded-full bg-cbrand px-3 text-[12px] font-bold text-white">
+                <span className="flex h-9 items-center gap-1 rounded-full bg-cbrand px-3 text-[12px] font-bold text-white shadow-[0_6px_14px_-6px_rgba(47,91,234,0.5)] transition group-hover:brightness-105">
                   <Mic size={14} /> Join
                 </span>
-              </button>
+              </motion.button>
             ))}
           </div>
         )}
@@ -227,18 +231,19 @@ function CreateRoomSheet({ onClose, onCreated }: { onClose: () => void; onCreate
   }
 
   return (
-    <div className="absolute inset-0 z-50 flex flex-col justify-end bg-black/40" onClick={onClose}>
-      <div className="rounded-t-[24px] border-t border-cline bg-white p-5 pb-[max(env(safe-area-inset-bottom),20px)]" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Create a voice room">
+    <div className="absolute inset-0 z-50 flex flex-col justify-end bg-black/40 backdrop-blur-[2px]" onClick={onClose}>
+      <div className="rounded-t-[28px] border-t border-cline bg-white p-5 pb-[max(env(safe-area-inset-bottom),20px)] shadow-[0_-12px_40px_-12px_rgba(14,23,38,0.25)]" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Create a voice room">
+        <div className="mx-auto mb-4 h-1.5 w-12 flex-none rounded-full bg-cline" />
         <h3 className="text-lg font-extrabold text-cink">Create a Voice Room</h3>
         <input
-          className="mt-4 h-12 w-full rounded-[14px] bg-[#F0F3FA] px-4 text-[15px] outline-none placeholder:text-[#7A8499]"
+          className="mt-4 h-12 w-full rounded-[14px] border border-transparent bg-[#F0F3FA] px-4 text-[15px] outline-none transition-all placeholder:text-[#7A8499] focus:border-cbrand/25 focus:bg-white focus:shadow-[0_0_0_4px_rgba(47,91,234,0.08)]"
           placeholder="Room name"
           value={title}
           maxLength={60}
           onChange={(e) => setTitle(e.target.value)}
         />
         <textarea
-          className="mt-3 min-h-[90px] w-full resize-none rounded-[14px] bg-[#F0F3FA] px-4 py-3 text-[14px] outline-none placeholder:text-[#7A8499]"
+          className="mt-3 min-h-[90px] w-full resize-none rounded-[14px] border border-transparent bg-[#F0F3FA] px-4 py-3 text-[14px] outline-none transition-all placeholder:text-[#7A8499] focus:border-cbrand/25 focus:bg-white focus:shadow-[0_0_0_4px_rgba(47,91,234,0.08)]"
           placeholder="Description (optional)"
           value={description}
           maxLength={200}
@@ -276,7 +281,7 @@ function CreateRoomSheet({ onClose, onCreated }: { onClose: () => void; onCreate
         )}
         {error && <p className="mt-3 text-[13px] font-semibold text-cred">{error}</p>}
         <button
-          className="mt-5 h-[52px] w-full rounded-[16px] bg-brand-grad text-[15px] font-bold text-white disabled:opacity-40"
+          className="mt-5 h-[54px] w-full rounded-[16px] bg-brand-grad text-[15px] font-bold text-white shadow-[0_10px_24px_-8px_rgba(47,91,234,0.55)] transition hover:brightness-105 active:scale-[0.99] disabled:opacity-40 disabled:shadow-none"
           disabled={!title.trim() || busy}
           onClick={() => void create()}
         >

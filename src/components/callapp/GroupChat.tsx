@@ -130,7 +130,7 @@ export function GroupsSection({ variant = 'mobile' }: { variant?: 'mobile' | 'de
           {groups.map((g) => (
             <button
               key={g.id}
-              className={`flex w-full items-center gap-3.5 text-left transition hover:bg-cbg ${desk ? 'px-4 py-2.5' : 'px-5 py-3'}`}
+              className={`flex w-full items-center gap-3.5 text-left transition hover:bg-cbg active:bg-cbg ${desk ? 'px-4 py-2.5' : 'px-5 py-3'}`}
               onClick={() => setOpenGroup(g)}
               aria-label={`Open group ${g.name}`}
             >
@@ -165,9 +165,9 @@ export function GroupsSection({ variant = 'mobile' }: { variant?: 'mobile' | 'de
                 </div>
               </div>
               <div className="flex w-[52px] flex-none flex-col items-end">
-                <span className="text-[11.5px] text-cmut">{fmtChatListTime(g.lastMessage?.createdAt ?? g.updatedAt)}</span>
+                <span className="text-[11.5px] text-cmut tabular-nums">{fmtChatListTime(g.lastMessage?.createdAt ?? g.updatedAt)}</span>
                 {g.unread > 0 && (
-                  <span className="mt-1.5 flex h-[21px] min-w-[21px] items-center justify-center rounded-full bg-cbrand px-1.5 text-[11px] font-bold text-white">
+                  <span className="mt-1.5 flex h-[21px] min-w-[21px] items-center justify-center rounded-full bg-cbrand px-1.5 text-[11px] font-bold text-white shadow-[0_4px_10px_-2px_rgba(47,91,234,0.5)] tabular-nums">
                     {g.unread}
                   </span>
                 )}

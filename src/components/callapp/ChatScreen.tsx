@@ -434,7 +434,7 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
           }`}
         >
           <button
-            className="flex h-10 w-10 items-center justify-center rounded-full text-cink transition hover:bg-cbg"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-cink transition hover:bg-cbg active:scale-95"
             onClick={exitSelectMode}
             aria-label="Exit selection mode"
           >
@@ -457,7 +457,7 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
         }`}
       >
         <button
-          className={`flex h-10 w-10 items-center justify-center rounded-full text-cink transition hover:bg-cbg ${
+          className={`flex h-11 w-11 items-center justify-center rounded-full text-cink transition hover:bg-cbg active:scale-95 ${
             desk ? 'hidden' : ''
           }`}
           onClick={closeChat}
@@ -489,14 +489,14 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
         ) : (
           <>
             <button
-              className="flex h-10 w-10 items-center justify-center rounded-full text-cbrand transition hover:bg-csoft"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-cbrand transition hover:bg-csoft active:scale-90"
               aria-label="Video call"
               onClick={() => startCall(peer, 'video')}
             >
               <Video size={22} />
             </button>
             <button
-              className="flex h-10 w-10 items-center justify-center rounded-full text-cbrand transition hover:bg-csoft"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-cbrand transition hover:bg-csoft active:scale-90"
               aria-label="Voice call"
               onClick={() => startCall(peer, 'voice')}
             >
@@ -508,7 +508,7 @@ export function ChatScreen({ peerId, variant = 'mobile' }: { peerId: string; var
         <div className="relative flex-none" ref={menuWrapRef}>
           <button
             type="button"
-            className="flex h-10 w-10 items-center justify-center rounded-full text-cink transition hover:bg-cbg"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-cink transition hover:bg-cbg active:scale-95"
             aria-label="More options"
             aria-haspopup="menu"
             aria-expanded={menuOpen}

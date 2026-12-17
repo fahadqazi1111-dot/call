@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { motion } from 'framer-motion'
 import { Avatar, OfficialAvatar } from './Avatar'
 import { StoriesTray } from './StoriesTray'
 import { StaffTick } from './StaffTick'
@@ -146,14 +147,14 @@ export function ChatsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
       ) : (
         <>
           <button
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-csoft text-cbrand"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-csoft text-cbrand shadow-[0_2px_8px_rgba(14,23,38,0.06)] transition hover:bg-[#e2e9fb] active:scale-95"
             aria-label="New conversation"
             onClick={() => setTab('contacts')}
           >
             <Camera size={21} />
           </button>
           <button
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-cbrand text-white"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-cbrand text-white shadow-[0_6px_16px_-6px_rgba(47,91,234,0.55)] transition hover:bg-cbrand-deep active:scale-95"
             aria-label="New chat"
             onClick={() => setTab('contacts')}
           >
@@ -166,7 +167,7 @@ export function ChatsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
 
   const searchNode = (
     <div
-      className={`flex h-[46px] items-center gap-2.5 rounded-[14px] bg-[#F0F3FA] px-3.5 text-[#7A8499] ${
+      className={`flex h-12 items-center gap-2.5 rounded-2xl border border-transparent bg-[#F0F3FA] px-3.5 text-[#7A8499] transition-all focus-within:border-cbrand/25 focus-within:bg-white focus-within:shadow-[0_0_0_4px_rgba(47,91,234,0.08)] ${
         desk ? 'mx-4 mt-4' : 'mx-5 mt-3'
       }`}
     >
@@ -209,7 +210,7 @@ export function ChatsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
       {list.length === 0 ? (
         filter === 'archived' ? (
           <div className="flex flex-col items-center px-6 py-16 text-center">
-            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-csoft text-cbrand">
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-csoft text-cbrand ring-1 ring-cbrand/10 shadow-[0_14px_34px_-16px_rgba(47,91,234,0.4)]">
               <Archive size={34} />
             </div>
             <p className="mt-5 text-lg font-bold text-cink">No archived chats</p>
@@ -217,27 +218,30 @@ export function ChatsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
           </div>
         ) : (
           <div className="flex flex-col items-center px-6 py-16 text-center">
-            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-csoft text-cbrand">
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-csoft text-cbrand ring-1 ring-cbrand/10 shadow-[0_14px_34px_-16px_rgba(47,91,234,0.4)]">
               <MessageBig />
             </div>
             <p className="mt-5 text-lg font-bold text-cink">No chats yet</p>
             <p className="mt-1 text-sm text-cmut">
               Add your contacts and start talking — calls and messages are always free.
             </p>
-            <button className="mt-5 rounded-full bg-brand-grad px-6 py-3 text-sm font-semibold text-white" onClick={() => setTab('contacts')}>
+            <button className="mt-5 rounded-full bg-brand-grad px-6 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_-8px_rgba(47,91,234,0.55)] transition hover:brightness-105 active:scale-[0.98]" onClick={() => setTab('contacts')}>
               Find people
             </button>
           </div>
         )
       ) : (
         <div className={desk ? 'space-y-0.5 px-2 pt-1' : 'pt-1'}>
-          {list.map((c) => (
-            <div
+          {list.map((c, i) => (
+            <motion.div
               key={c.conversationId}
               role="button"
               tabIndex={0}
               aria-label={`Open chat with ${c.peer.name}`}
-              className={`flex cursor-pointer text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cbrand/40 ${
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, ease: 'easeOut', delay: Math.min(i * 0.022, 0.18) }}
+              className={`flex cursor-pointer text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cbrand/40 active:bg-cbg ${
                 desk
                   ? 'w-full items-center gap-3 rounded-xl px-3 py-2.5'
                   : 'w-full items-center gap-3.5 px-5 py-3'
@@ -279,7 +283,7 @@ export function ChatsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
                 </div>
               </div>
               <div className="flex w-[52px] flex-none flex-col items-end">
-                <span className="flex items-center gap-1 text-[11.5px] text-cmut">
+                <span className="flex items-center gap-1 text-[11.5px] text-cmut tabular-nums">
                   {c.muted && (
                     <span title="Notifications muted" className="flex-none">
                       <BellOff size={12} aria-hidden="true" />
@@ -293,7 +297,7 @@ export function ChatsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
                   {fmtChatListTime(c.lastActivity)}
                 </span>
                 {c.unread > 0 ? (
-                  <span className="mt-1.5 flex h-[21px] min-w-[21px] items-center justify-center rounded-full bg-cbrand px-1.5 text-[11px] font-bold text-white">
+                  <span className="mt-1.5 flex h-[21px] min-w-[21px] items-center justify-center rounded-full bg-cbrand px-1.5 text-[11px] font-bold text-white shadow-[0_4px_10px_-2px_rgba(47,91,234,0.5)] tabular-nums">
                     {c.unread}
                   </span>
                 ) : null}
@@ -306,7 +310,7 @@ export function ChatsTab({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop
                 onMute={handleMuted}
                 onDeleted={handleDeleted}
               />
-            </div>
+            </motion.div>
           ))}
         </div>
       )}
@@ -353,8 +357,10 @@ function ChipButton({ active, onClick, children }: { active: boolean; onClick: (
   return (
     <button
       type="button"
-      className={`flex items-center rounded-[20px] px-4 py-2 text-[13px] font-semibold transition-colors ${
-        active ? 'bg-cbrand text-white' : 'bg-[#F0F3FA] text-[#4A5568]'
+      className={`flex items-center rounded-[20px] px-4 py-2 text-[13px] font-semibold transition-all active:scale-[0.97] ${
+        active
+          ? 'bg-cbrand text-white shadow-[0_6px_16px_-6px_rgba(47,91,234,0.55)]'
+          : 'bg-[#F0F3FA] text-[#4A5568] hover:bg-[#E6ECF9]'
       }`}
       onClick={onClick}
     >
